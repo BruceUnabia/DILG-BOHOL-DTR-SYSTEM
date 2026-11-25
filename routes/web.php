@@ -1,0 +1,40 @@
+<?php
+
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Employee\AttendanceController;
+use App\Http\Controllers\Employee\AttendancePhotoController;
+use App\Http\Controllers\Employee\CorrectionRequestController;
+use App\Http\Controllers\Employee\OutsideWorkController;
+use Illuminate\Support\Facades\Route;
+
+Route::inertia('/', 'Welcome')->name('home');
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('dashboard', DashboardController::class)->name('dashboard');
+
+    // The URL encoded in printed workplace QR codes. Opening it signs the employee in (if needed)
+    // and starts attendance with the scanned code.
+    Route::get('attend', DashboardController::class)->name('attendance.scan');
+});
+
+Route::middleware(['auth', 'verified', 'can:employee'])->group(function () {
+    Route::post('attendance/access', [AttendanceController::class, 'access'])
+        ->middleware('throttle:10,1')
+        ->name('attendance.access');
+    Route::post('attendance', [AttendanceController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('attendance.store');
+    Route::get('attendance/history', [AttendanceController::class, 'history'])->name('attendance.history');
+    Route::post('attendance/{attendanceRecord}/photo', [AttendancePhotoController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('attendance.photo.store');
+
+    Route::get('outside-work', [OutsideWorkController::class, 'index'])->name('outside-work.index');
+    Route::post('outside-work', [OutsideWorkController::class, 'store'])->name('outside-work.store');
+
+    Route::get('corrections', [CorrectionRequestController::class, 'index'])->name('corrections.index');
+    Route::post('corrections', [CorrectionRequestController::class, 'store'])->name('corrections.store');
+});
+
+require __DIR__.'/admin.php';
+require __DIR__.'/settings.php';

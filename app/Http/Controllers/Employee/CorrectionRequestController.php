@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Http\Controllers\Employee;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Attendance\StoreCorrectionRequest;
+use App\Http\Resources\AttendanceRecordResource;
+use App\Http\Resources\CorrectionRequestResource;
+use App\Models\Employee;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class CorrectionRequestController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $employee = $this->employee($request);
+
+        return Inertia::render('employee/Corrections', [
+            'requests' => CorrectionRequestResource::collection(
+                $employee->correctionRequests()->with('attendanceRecord')->latest('id')->limit(30)->get(),
+            ),
+            'records' => AttendanceRecordResource::collection(
+                $employee->attendanceRecords()
+                    ->notVoided()
+                    ->with(['workplace', 'timeOut'])
+                    ->where('recorded_at', '>=', now()->subDays(45))
+                    ->latest('recorded_at')
+                    ->get(),
+            ),
+            'selectedRecordId' => $request->integer('record') ?: null,
+        ]);
+    }
+
+    public function store(StoreCorrectionRequest $request): RedirectResponse
+    {
+        $employee = $this->employee($request);
+        $record = $request->attendanceRecord();
+
+        $employee->correctionRequests()->create([
+            'attendance_record_id' => $record?->id,
+            'type' => $request->correctionType(),
+            'reason' => $request->string('reason')->toString(),
+            'proposed_time' => $request->date('proposed_time'),
+            'proposed_end_time' => $request->date('proposed_end_time'),
+            'proposed_details' => $request->input('proposed_details'),
+            'original_values' => $record?->only([
+                'transaction_number', 'type', 'recorded_at', 'effective_at', 'geofence_status', 'voided_at',
+            ]),
+        ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Correction request submitted.')]);
+
+        return to_route('corrections.index');
+    }
+
+    private function employee(Request $request): Employee
+    {
+        $employee = $request->user()?->employee;
+        abort_if($employee === null, 403);
+
+        return $employee;
+    }
+}

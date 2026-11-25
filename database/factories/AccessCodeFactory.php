@@ -1,0 +1,51 @@
+<?php
+
+namespace Database\Factories;
+
+use App\Models\AccessCode;
+use App\Models\Workplace;
+use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
+
+/**
+ * @extends Factory<AccessCode>
+ */
+class AccessCodeFactory extends Factory
+{
+    /**
+     * Define the model's default state.
+     *
+     * @return array<string, mixed>
+     */
+    public function definition(): array
+    {
+        return [
+            'workplace_id' => Workplace::factory(),
+            'token' => Str::random(48),
+            'code' => strtoupper(Str::random(8)),
+            'label' => null,
+            'created_by' => null,
+            'expires_at' => now()->addHours(12),
+        ];
+    }
+
+    /**
+     * Indicate that the code has already expired.
+     */
+    public function expired(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'expires_at' => now()->subMinute(),
+        ]);
+    }
+
+    /**
+     * Indicate that the code was revoked by an administrator.
+     */
+    public function revoked(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'revoked_at' => now()->subMinute(),
+        ]);
+    }
+}

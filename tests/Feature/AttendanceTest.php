@@ -1,0 +1,187 @@
+<?php
+
+use App\Enums\AttendanceType;
+use App\Enums\GeofenceStatus;
+use App\Enums\LocationSource;
+use App\Models\AttendanceRecord;
+use App\Models\Device;
+use App\Models\User;
+use App\Models\Workplace;
+
+test('attendance cannot be submitted without scanning a workplace code first', function () {
+    $employee = employeeAt();
+
+    $this->actingAs($employee->user)
+        ->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('code');
+
+    expect(AttendanceRecord::count())->toBe(0);
+});
+
+test('a scanned employee can time in and the server clock is used', function () {
+    $this->travelTo(now()->setTime(8, 1, 30));
+    $employee = employeeAt();
+    $accessCode = scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_in',
+        ...insideLocation($employee->defaultWorkplace),
+        'recorded_at' => '2020-01-01 00:00:00',
+        'device_id' => '6f1c1d2e-5e4b-4b8a-9f0e-0d6b8a7b9c10',
+    ])
+        ->assertCreated()
+        ->assertJsonPath('data.transaction_number', 'DTR-00001')
+        ->assertJsonPath('data.geofence_status', 'within');
+
+    expect(AttendanceRecord::sole())
+        ->type->toBe(AttendanceType::TimeIn)
+        ->recorded_at->toDateTimeString()->toBe(now()->toDateTimeString())
+        ->access_code_id->toBe($accessCode->id)
+        ->workplace_id->toBe($employee->default_workplace_id)
+        ->location_source->toBe(LocationSource::Gps)
+        ->device_id->toBe(Device::sole()->id);
+});
+
+test('the workplace comes from the scanned code, not from the browser', function () {
+    $employee = employeeAt();
+    $otherWorkplace = Workplace::factory()->create();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_in',
+        'workplace_id' => $otherWorkplace->id,
+        ...insideLocation($employee->defaultWorkplace),
+    ])->assertCreated();
+
+    expect(AttendanceRecord::sole()->workplace_id)->toBe($employee->default_workplace_id);
+});
+
+test('a scan unlocks only one submission', function () {
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('code');
+});
+
+test('the scan ticket expires after the configured minutes', function () {
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+    $this->travel(config('dtr.attendance_ticket_minutes') + 1)->minutes();
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('code');
+});
+
+test('a code revoked after scanning can no longer record attendance', function () {
+    $employee = employeeAt();
+    $accessCode = scanWorkplaceCode($this, $employee);
+    $accessCode->update(['revoked_at' => now()]);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('code');
+});
+
+test('a second time-in is rejected while the first is still open', function () {
+    $employee = employeeAt();
+    $timeIn = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('type');
+
+    expect(AttendanceRecord::pluck('id')->all())->toBe([$timeIn->id]);
+});
+
+test('a time-out without an open time-in is rejected', function () {
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('type');
+
+    expect(AttendanceRecord::count())->toBe(0);
+});
+
+test('a time-out closes the open time-in, after which a new time-in is allowed', function () {
+    $employee = employeeAt();
+    $timeIn = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+
+    $timeOut = AttendanceRecord::query()->where('type', AttendanceType::TimeOut)->sole();
+    expect($timeOut->paired_time_in_id)->toBe($timeIn->id)
+        ->and($employee->openTimeIn())->toBeNull();
+
+    scanWorkplaceCode($this, $employee);
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+});
+
+test('attendance outside the geofence is accepted and flagged', function () {
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_in',
+        'latitude' => $employee->defaultWorkplace->latitude + 0.01,
+        'longitude' => $employee->defaultWorkplace->longitude,
+        'accuracy' => 8,
+    ])
+        ->assertCreated()
+        ->assertJsonPath('data.geofence_status', 'outside');
+
+    expect(AttendanceRecord::sole()->distance_meters)->toBeGreaterThan(1_000);
+});
+
+test('denied or unavailable location is recorded as unverified', function () {
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', 'location_error' => 'User denied Geolocation'])
+        ->assertCreated();
+
+    expect(AttendanceRecord::sole())
+        ->geofence_status->toBe(GeofenceStatus::Unverified)
+        ->location_source->toBe(LocationSource::None)
+        ->latitude->toBeNull()
+        ->location_error->toBe('User denied Geolocation');
+});
+
+test('simulated coordinates are refused while the simulator is disabled', function () {
+    config(['dtr.location_simulator_enabled' => false]);
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('simulated');
+});
+
+test('simulated coordinates are stored as simulated when the simulator is enabled', function () {
+    config(['dtr.location_simulator_enabled' => true]);
+    $employee = employeeAt();
+    scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
+        ->assertCreated()
+        ->assertJsonPath('data.is_simulated', true);
+
+    expect(AttendanceRecord::sole()->location_source)->toBe(LocationSource::Simulated);
+});
+
+test('administrators and guests cannot record attendance', function () {
+    $this->postJson(route('attendance.store'), ['type' => 'time_in'])->assertUnauthorized();
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->postJson(route('attendance.store'), ['type' => 'time_in'])
+        ->assertForbidden();
+});

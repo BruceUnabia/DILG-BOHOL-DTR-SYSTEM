@@ -1,0 +1,223 @@
+<script setup lang="ts">
+import { Form, Head } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
+import InputError from '@/components/InputError.vue';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { formatDateTime } from '@/lib/dtr';
+import { store } from '@/routes/corrections';
+import type { AttendanceRecord, CorrectionRequest } from '@/types/dtr';
+
+const props = defineProps<{
+    requests: { data: CorrectionRequest[] };
+    records: { data: AttendanceRecord[] };
+    selectedRecordId: number | null;
+}>();
+
+const types = [
+    {
+        value: 'missing_time_out',
+        label: 'Missing time-out',
+        hint: 'You timed in but forgot to time out.',
+    },
+    {
+        value: 'missing_time_in',
+        label: 'Missing time-in',
+        hint: 'You were at work but no time-in was recorded.',
+    },
+    {
+        value: 'incorrect_attendance',
+        label: 'Incorrect attendance',
+        hint: 'A recorded time is wrong.',
+    },
+    {
+        value: 'duplicate_attendance',
+        label: 'Duplicate attendance',
+        hint: 'A record should be voided.',
+    },
+];
+
+const type = ref(
+    props.selectedRecordId ? 'incorrect_attendance' : 'missing_time_out',
+);
+const recordId = ref<string>(
+    props.selectedRecordId ? String(props.selectedRecordId) : '',
+);
+
+const needsRecord = computed(() => type.value !== 'missing_time_in');
+const needsTime = computed(() => type.value !== 'duplicate_attendance');
+
+/** Only open time-ins can receive a missing time-out. */
+const selectableRecords = computed(() =>
+    type.value === 'missing_time_out'
+        ? props.records.data.filter(
+              (record) => record.type === 'time_in' && !record.has_time_out,
+          )
+        : props.records.data,
+);
+
+const fieldClass =
+    'h-10 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm';
+</script>
+
+<template>
+    <Head title="Correction requests" />
+
+    <div class="space-y-4">
+        <div>
+            <h1 class="text-lg font-semibold">Attendance correction</h1>
+            <p class="text-sm text-muted-foreground">
+                Original records are kept; approved changes are logged.
+            </p>
+        </div>
+
+        <Form
+            v-bind="store.form()"
+            reset-on-success
+            class="space-y-3 rounded-xl border bg-card p-4"
+            v-slot="{ errors, processing }"
+        >
+            <div class="grid gap-1.5">
+                <Label for="type">Request type</Label>
+                <select
+                    id="type"
+                    v-model="type"
+                    name="type"
+                    :class="fieldClass"
+                >
+                    <option
+                        v-for="option in types"
+                        :key="option.value"
+                        :value="option.value"
+                    >
+                        {{ option.label }}
+                    </option>
+                </select>
+                <p class="text-xs text-muted-foreground">
+                    {{ types.find((option) => option.value === type)?.hint }}
+                </p>
+                <InputError :message="errors.type" />
+            </div>
+
+            <div v-if="needsRecord" class="grid gap-1.5">
+                <Label for="attendance_record_id">Attendance record</Label>
+                <select
+                    id="attendance_record_id"
+                    v-model="recordId"
+                    name="attendance_record_id"
+                    :class="fieldClass"
+                >
+                    <option value="" disabled>Select a record</option>
+                    <option
+                        v-for="record in selectableRecords"
+                        :key="record.id"
+                        :value="String(record.id)"
+                    >
+                        {{ record.transaction_number }} ·
+                        {{ record.type_label }} ·
+                        {{ formatDateTime(record.recorded_at) }}
+                    </option>
+                </select>
+                <InputError :message="errors.attendance_record_id" />
+            </div>
+
+            <div v-if="needsTime" class="grid gap-1.5">
+                <Label for="proposed_time">
+                    {{
+                        type === 'missing_time_in'
+                            ? 'Actual time-in'
+                            : type === 'missing_time_out'
+                              ? 'Actual time-out'
+                              : 'Correct time'
+                    }}
+                </Label>
+                <Input
+                    id="proposed_time"
+                    name="proposed_time"
+                    type="datetime-local"
+                    required
+                />
+                <InputError :message="errors.proposed_time" />
+            </div>
+
+            <div v-if="type === 'missing_time_in'" class="grid gap-1.5">
+                <Label for="proposed_end_time"
+                    >Actual time-out
+                    <span class="text-muted-foreground">(optional)</span></Label
+                >
+                <Input
+                    id="proposed_end_time"
+                    name="proposed_end_time"
+                    type="datetime-local"
+                />
+                <InputError :message="errors.proposed_end_time" />
+            </div>
+
+            <div class="grid gap-1.5">
+                <Label for="reason">Reason</Label>
+                <textarea
+                    id="reason"
+                    name="reason"
+                    required
+                    class="min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+                />
+                <InputError :message="errors.reason" />
+            </div>
+
+            <div class="grid gap-1.5">
+                <Label for="proposed_details"
+                    >Proposed correction details
+                    <span class="text-muted-foreground">(optional)</span></Label
+                >
+                <Input id="proposed_details" name="proposed_details" />
+            </div>
+
+            <Button type="submit" class="h-11 w-full" :disabled="processing"
+                >Submit request</Button
+            >
+        </Form>
+
+        <section class="rounded-xl border bg-card">
+            <h2 class="border-b px-4 py-3 text-sm font-semibold">
+                My requests
+            </h2>
+            <p
+                v-if="requests.data.length === 0"
+                class="px-4 py-6 text-center text-sm text-muted-foreground"
+            >
+                No requests yet.
+            </p>
+            <ul v-else class="divide-y">
+                <li
+                    v-for="request in requests.data"
+                    :key="request.id"
+                    class="space-y-1 px-4 py-3"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="font-medium">{{ request.type_label }}</p>
+                        <RequestStatusBadge :status="request.status" />
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                        <template v-if="request.attendance_record"
+                            >{{
+                                request.attendance_record.transaction_number
+                            }}
+                            ·
+                        </template>
+                        <template v-if="request.proposed_time"
+                            >Proposed
+                            {{ formatDateTime(request.proposed_time) }} ·
+                        </template>
+                        Filed {{ formatDateTime(request.created_at) }}
+                    </p>
+                    <p class="text-sm">{{ request.reason }}</p>
+                    <p v-if="request.review_notes" class="text-xs">
+                        Admin note: {{ request.review_notes }}
+                    </p>
+                </li>
+            </ul>
+        </section>
+    </div>
+</template>

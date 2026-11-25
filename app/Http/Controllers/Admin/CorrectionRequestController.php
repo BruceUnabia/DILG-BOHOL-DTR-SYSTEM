@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Actions\Attendance\ReviewCorrectionRequest;
+use App\Enums\RequestStatus;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ReviewDecisionRequest;
+use App\Http\Resources\CorrectionRequestResource;
+use App\Models\CorrectionRequest;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class CorrectionRequestController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::enum(RequestStatus::class)],
+        ]);
+
+        return Inertia::render('admin/Corrections', [
+            'requests' => CorrectionRequestResource::collection(
+                CorrectionRequest::query()
+                    ->with(['employee', 'attendanceRecord.workplace', 'reviewer:id,name'])
+                    ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
+                    ->latest('id')
+                    ->paginate(25)
+                    ->withQueryString(),
+            ),
+            'filters' => $filters,
+        ]);
+    }
+
+    public function review(ReviewDecisionRequest $request, CorrectionRequest $correction, ReviewCorrectionRequest $review): RedirectResponse
+    {
+        try {
+            $request->approved()
+                ? $review->approve($correction, $request->user(), $request->input('notes'))
+                : $review->reject($correction, $request->user(), $request->input('notes'));
+        } catch (ValidationException $exception) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => collect($exception->errors())->flatten()->first()]);
+
+            return back();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Correction request :status.', ['status' => $correction->status->value])]);
+
+        return back();
+    }
+}

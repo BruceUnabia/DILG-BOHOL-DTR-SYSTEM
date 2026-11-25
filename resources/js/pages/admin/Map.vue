@@ -1,0 +1,200 @@
+<script setup lang="ts">
+import { Head, router } from '@inertiajs/vue3';
+import { computed, reactive, watch } from 'vue';
+import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
+import GeofenceMap from '@/components/dtr/GeofenceMap.vue';
+import { Input } from '@/components/ui/input';
+import { formatDateTime, formatMeters } from '@/lib/dtr';
+import { map } from '@/routes/admin';
+import { show } from '@/routes/admin/attendance';
+import type { AttendanceRecord, Workplace } from '@/types/dtr';
+
+defineOptions({
+    layout: { breadcrumbs: [{ title: 'Geofence Map', href: map() }] },
+});
+
+const props = defineProps<{
+    workplaces: Workplace[];
+    records: { data: AttendanceRecord[] };
+    filters: { date_from: string; date_to: string; geofence_status?: string };
+}>();
+
+const filters = reactive({
+    date_from: props.filters.date_from,
+    date_to: props.filters.date_to,
+    geofence_status: props.filters.geofence_status ?? '',
+});
+
+watch(filters, () => {
+    const query = Object.fromEntries(
+        Object.entries(filters).filter(([, value]) => value !== ''),
+    );
+    router.get(map.url(), query, { preserveState: true, replace: true });
+});
+
+const points = computed(() =>
+    props.records.data
+        .filter(
+            (record) => record.latitude !== null && record.longitude !== null,
+        )
+        .map((record) => ({
+            id: record.id,
+            latitude: record.latitude as number,
+            longitude: record.longitude as number,
+            status: record.geofence_status,
+            simulated: record.is_simulated,
+            label: `${record.transaction_number} · ${record.employee?.employee_code} · ${record.type_label} · ${formatMeters(record.distance_meters)}`,
+        })),
+);
+
+const counts = computed(() => ({
+    within: props.records.data.filter(
+        (record) => record.geofence_status === 'within',
+    ).length,
+    outside: props.records.data.filter(
+        (record) => record.geofence_status === 'outside',
+    ).length,
+    unverified: props.records.data.filter(
+        (record) => record.geofence_status === 'unverified',
+    ).length,
+}));
+
+function openRecord(id: number): void {
+    router.visit(show.url(id));
+}
+</script>
+
+<template>
+    <Head title="Geofence map" />
+
+    <div class="flex flex-col gap-4 p-4 md:p-6">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+                <h1 class="text-xl font-semibold tracking-tight">
+                    Geofence map
+                </h1>
+                <p class="text-sm text-muted-foreground">
+                    Workplaces with their geofence radius and the positions
+                    recorded at time-in / time-out.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <Input
+                    v-model="filters.date_from"
+                    type="date"
+                    class="w-36"
+                    aria-label="From"
+                />
+                <span class="text-sm text-muted-foreground">to</span>
+                <Input
+                    v-model="filters.date_to"
+                    type="date"
+                    class="w-36"
+                    aria-label="To"
+                />
+                <select
+                    v-model="filters.geofence_status"
+                    class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                    aria-label="Geofence status"
+                >
+                    <option value="">All</option>
+                    <option value="within">Within</option>
+                    <option value="outside">Outside</option>
+                    <option value="unverified">Unverified</option>
+                </select>
+            </div>
+        </div>
+
+        <div
+            class="flex flex-wrap items-center gap-4 text-xs text-muted-foreground"
+        >
+            <span class="flex items-center gap-1.5"
+                ><span class="size-3 rounded-full bg-emerald-500" /> Within ({{
+                    counts.within
+                }})</span
+            >
+            <span class="flex items-center gap-1.5"
+                ><span class="size-3 rounded-full bg-red-500" /> Outside ({{
+                    counts.outside
+                }})</span
+            >
+            <span class="flex items-center gap-1.5"
+                ><span class="size-3 rounded-full bg-amber-500" /> Unverified
+                with coordinates ({{ counts.unverified }})</span
+            >
+            <span class="flex items-center gap-1.5"
+                ><span
+                    class="size-3 rounded-full border-2 border-dashed border-violet-600"
+                />
+                Simulated</span
+            >
+            <span class="flex items-center gap-1.5"
+                ><span
+                    class="size-3 rounded-full border-2 border-blue-600 bg-blue-500/10"
+                />
+                Geofence radius</span
+            >
+        </div>
+
+        <GeofenceMap
+            :workplaces="workplaces"
+            :points="points"
+            height-class="h-[60vh] min-h-[420px]"
+            @select="openRecord"
+        />
+
+        <div class="overflow-x-auto rounded-xl border bg-card">
+            <table class="w-full text-sm">
+                <thead
+                    class="bg-muted/50 text-left text-xs text-muted-foreground"
+                >
+                    <tr>
+                        <th class="px-3 py-2 font-medium">Transaction</th>
+                        <th class="px-3 py-2 font-medium">Employee</th>
+                        <th class="px-3 py-2 font-medium">Server time</th>
+                        <th class="px-3 py-2 font-medium">Geofence</th>
+                        <th class="px-3 py-2 text-right font-medium">
+                            Distance
+                        </th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y">
+                    <tr v-if="records.data.length === 0">
+                        <td
+                            colspan="5"
+                            class="px-3 py-6 text-center text-muted-foreground"
+                        >
+                            No recorded positions in this period.
+                        </td>
+                    </tr>
+                    <tr
+                        v-for="record in records.data"
+                        :key="record.id"
+                        class="cursor-pointer hover:bg-muted/30"
+                        @click="openRecord(record.id)"
+                    >
+                        <td class="px-3 py-2 font-mono">
+                            {{ record.transaction_number }}
+                        </td>
+                        <td class="px-3 py-2">
+                            {{ record.employee?.employee_code }} ·
+                            {{ record.employee?.full_name }}
+                        </td>
+                        <td class="px-3 py-2 whitespace-nowrap">
+                            {{ formatDateTime(record.recorded_at) }}
+                        </td>
+                        <td class="px-3 py-2">
+                            <GeofenceBadge
+                                :status="record.geofence_status"
+                                :simulated="record.is_simulated"
+                            />
+                        </td>
+                        <td class="px-3 py-2 text-right tabular-nums">
+                            {{ formatMeters(record.distance_meters) }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</template>

@@ -1,0 +1,208 @@
+<?php
+
+namespace App\Actions\Attendance;
+
+use App\Enums\AttendanceSource;
+use App\Enums\AttendanceType;
+use App\Enums\CorrectionType;
+use App\Enums\GeofenceStatus;
+use App\Enums\LocationSource;
+use App\Enums\RequestStatus;
+use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
+use App\Models\CorrectionRequest;
+use App\Models\Employee;
+use App\Models\User;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Approves or rejects an attendance correction.
+ *
+ * Original values are never overwritten: recorded_at (the official server timestamp) stays as
+ * it was; adjustments go to effective_at; duplicates are voided rather than deleted; missing
+ * entries are added as new records marked source = correction. Every change is audit-logged.
+ */
+class ReviewCorrectionRequest
+{
+    public function approve(CorrectionRequest $correction, User $reviewer, ?string $notes = null): CorrectionRequest
+    {
+        $this->ensurePending($correction);
+
+        return DB::transaction(function () use ($correction, $reviewer, $notes) {
+            Employee::query()->whereKey($correction->employee_id)->lockForUpdate()->firstOrFail();
+
+            $resultingRecord = match ($correction->type) {
+                CorrectionType::MissingTimeIn => $this->addMissingTimeIn($correction),
+                CorrectionType::MissingTimeOut => $this->addMissingTimeOut($correction),
+                CorrectionType::IncorrectAttendance => $this->adjustTime($correction),
+                CorrectionType::DuplicateAttendance => $this->voidDuplicate($correction, $reviewer),
+            };
+
+            $correction->forceFill([
+                'status' => RequestStatus::Approved,
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+                'review_notes' => $notes,
+                'resulting_attendance_record_id' => $resultingRecord->id,
+            ])->save();
+
+            AuditLog::record('correction.approved', $correction, null, [
+                'type' => $correction->type->value,
+                'attendance_record_id' => $resultingRecord->id,
+                'notes' => $notes,
+            ]);
+
+            return $correction;
+        });
+    }
+
+    public function reject(CorrectionRequest $correction, User $reviewer, ?string $notes = null): CorrectionRequest
+    {
+        $this->ensurePending($correction);
+
+        $correction->forceFill([
+            'status' => RequestStatus::Rejected,
+            'reviewed_by' => $reviewer->id,
+            'reviewed_at' => now(),
+            'review_notes' => $notes,
+        ])->save();
+
+        AuditLog::record('correction.rejected', $correction, null, ['notes' => $notes]);
+
+        return $correction;
+    }
+
+    private function addMissingTimeIn(CorrectionRequest $correction): AttendanceRecord
+    {
+        $proposedTimeIn = $this->requireTime($correction->proposed_time);
+        $timeIn = $this->createCorrectionRecord($correction, AttendanceType::TimeIn, $proposedTimeIn);
+
+        if ($correction->proposed_end_time !== null) {
+            $this->createCorrectionRecord($correction, AttendanceType::TimeOut, $correction->proposed_end_time, $timeIn);
+        }
+
+        return $timeIn;
+    }
+
+    private function addMissingTimeOut(CorrectionRequest $correction): AttendanceRecord
+    {
+        $timeIn = $this->requireRecord($correction);
+
+        if ($timeIn->type !== AttendanceType::TimeIn || $timeIn->timeOut()->exists()) {
+            throw ValidationException::withMessages(['correction' => 'That time-in already has a time-out.']);
+        }
+
+        return $this->createCorrectionRecord($correction, AttendanceType::TimeOut, $this->requireTime($correction->proposed_time), $timeIn);
+    }
+
+    private function adjustTime(CorrectionRequest $correction): AttendanceRecord
+    {
+        $record = $this->requireRecord($correction);
+        $before = $record->effective_at->toIso8601String();
+
+        $record->forceFill(['effective_at' => $this->requireTime($correction->proposed_time)])->save();
+
+        AuditLog::record('attendance.adjusted', $record, ['effective_at' => $before], [
+            'effective_at' => $record->effective_at->toIso8601String(),
+            'recorded_at_unchanged' => $record->recorded_at->toIso8601String(),
+            'correction_request_id' => $correction->id,
+        ]);
+
+        return $record;
+    }
+
+    private function voidDuplicate(CorrectionRequest $correction, User $reviewer): AttendanceRecord
+    {
+        $record = $this->requireRecord($correction);
+
+        // A time-in and its time-out are voided together, so a voided pair can never leave an
+        // orphaned time-out or a half-closed time-in behind.
+        $toVoid = $record->type === AttendanceType::TimeIn
+            ? [$record, $record->timeOut]
+            : [$record->pairedTimeIn, $record];
+
+        $toVoid = array_filter($toVoid, fn (?AttendanceRecord $item) => $item !== null && ! $item->isVoided());
+
+        foreach ($toVoid as $item) {
+            $item->forceFill([
+                'voided_at' => now(),
+                'voided_by' => $reviewer->id,
+                'void_reason' => 'Duplicate - correction request #'.$correction->id,
+            ])->save();
+
+            AuditLog::record('attendance.voided', $item, ['voided_at' => null], [
+                'voided_at' => $item->voided_at?->toIso8601String(),
+                'correction_request_id' => $correction->id,
+            ]);
+        }
+
+        return $record;
+    }
+
+    private function createCorrectionRecord(
+        CorrectionRequest $correction,
+        AttendanceType $type,
+        CarbonInterface $effectiveAt,
+        ?AttendanceRecord $pairedTimeIn = null,
+    ): AttendanceRecord {
+        $employee = $correction->employee;
+        $workplaceId = $pairedTimeIn->workplace_id ?? $employee->default_workplace_id;
+
+        if ($workplaceId === null) {
+            throw ValidationException::withMessages(['correction' => 'The employee has no default workplace to attach the record to.']);
+        }
+
+        $record = AttendanceRecord::create([
+            'employee_id' => $employee->id,
+            'workplace_id' => $workplaceId,
+            'type' => $type,
+            'source' => AttendanceSource::Correction,
+            'paired_time_in_id' => $pairedTimeIn?->id,
+            'recorded_at' => now(),
+            'effective_at' => $effectiveAt,
+            'geofence_radius_meters' => 0,
+            'geofence_status' => GeofenceStatus::Unverified,
+            'location_source' => LocationSource::None,
+            'location_error' => 'Added by approved correction request #'.$correction->id,
+        ]);
+
+        $record->forceFill(['transaction_number' => AttendanceRecord::formatTransactionNumber($record->id)])->save();
+
+        AuditLog::record('attendance.created_by_correction', $record, null, [
+            'type' => $type->value,
+            'effective_at' => $record->effective_at->toIso8601String(),
+            'correction_request_id' => $correction->id,
+        ]);
+
+        return $record;
+    }
+
+    private function requireRecord(CorrectionRequest $correction): AttendanceRecord
+    {
+        $record = $correction->attendanceRecord;
+
+        if ($record === null || $record->isVoided()) {
+            throw ValidationException::withMessages(['correction' => 'The referenced attendance record no longer exists or is voided.']);
+        }
+
+        return $record;
+    }
+
+    private function requireTime(?CarbonInterface $time): CarbonInterface
+    {
+        if ($time === null) {
+            throw ValidationException::withMessages(['correction' => 'This request has no proposed time.']);
+        }
+
+        return $time;
+    }
+
+    private function ensurePending(CorrectionRequest $correction): void
+    {
+        if ($correction->status !== RequestStatus::Pending) {
+            throw ValidationException::withMessages(['correction' => 'This request has already been reviewed.']);
+        }
+    }
+}
