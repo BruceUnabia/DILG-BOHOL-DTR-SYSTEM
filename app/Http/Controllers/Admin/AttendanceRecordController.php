@@ -40,21 +40,26 @@ class AttendanceRecordController extends Controller
         return Inertia::render('admin/attendance/Index', [
             'records' => AttendanceRecordResource::collection($records),
             'filters' => $filters,
-            'workplaces' => Workplace::query()->orderBy('name')->get(['id', 'name']),
+            'workplaces' => $this->workplaces($request)->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
     public function show(AttendanceRecord $attendanceRecord): Response
     {
+        $user = request()->user();
+        abort_unless($user->canAccessWorkplace($attendanceRecord->workplace_id), 404);
         $attendanceRecord->load(['employee', 'workplace', 'photo', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests']);
+        $paired = $attendanceRecord->pairedTimeIn ?? $attendanceRecord->timeOut;
 
         return Inertia::render('admin/attendance/Show', [
             'record' => AttendanceRecordResource::make($attendanceRecord)->resolve(request()),
             'workplace' => $attendanceRecord->workplace->only(['id', 'name', 'latitude', 'longitude', 'geofence_radius_meters']),
             'device' => $attendanceRecord->device?->only(['platform', 'user_agent', 'device_uuid', 'first_seen_at']),
-            'accessCode' => $attendanceRecord->accessCode?->only(['id', 'code', 'label']),
+            'accessCode' => $user->isHumanResources() && $attendanceRecord->accessCode?->expires_at !== null
+                ? $attendanceRecord->accessCode->only(['id', 'code', 'label'])
+                : null,
             'ipAddress' => $attendanceRecord->ip_address,
-            'pairedRecord' => ($paired = $attendanceRecord->pairedTimeIn ?? $attendanceRecord->timeOut)
+            'pairedRecord' => $paired && $user->canAccessWorkplace($paired->workplace_id)
                 ? ['id' => $paired->id, 'transaction_number' => $paired->transaction_number, 'type_label' => $paired->type->label()]
                 : null,
             'auditLogs' => AuditLog::query()
@@ -89,7 +94,7 @@ class AttendanceRecordController extends Controller
         $filters['date_to'] ??= today()->toDateString();
 
         return Inertia::render('admin/Map', [
-            'workplaces' => Workplace::query()->orderBy('name')->get(['id', 'name', 'latitude', 'longitude', 'geofence_radius_meters', 'is_active']),
+            'workplaces' => $this->workplaces($request)->orderBy('name')->get(['id', 'name', 'latitude', 'longitude', 'geofence_radius_meters', 'is_active']),
             'records' => AttendanceRecordResource::collection(
                 $this->filteredQuery($filters)
                     ->whereNotNull('latitude')
@@ -108,7 +113,10 @@ class AttendanceRecordController extends Controller
      */
     private function filteredQuery(array $filters): Builder
     {
+        $user = request()->user();
+
         return AttendanceRecord::query()
+            ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('workplace_id', $user->workplace_id))
             ->when($filters['search'] ?? null, function (Builder $query, string $search) {
                 $query->where(function (Builder $query) use ($search) {
                     $query->where('transaction_number', 'like', "%{$search}%")
@@ -123,5 +131,13 @@ class AttendanceRecordController extends Controller
             ->when($filters['workplace_id'] ?? null, fn (Builder $query, int|string $id) => $query->where('workplace_id', $id))
             ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '>=', $date))
             ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '<=', $date));
+    }
+
+    /** @return Builder<Workplace> */
+    private function workplaces(Request $request): Builder
+    {
+        $user = $request->user();
+
+        return Workplace::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereKey($user->workplace_id));
     }
 }

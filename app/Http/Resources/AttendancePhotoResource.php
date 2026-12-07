@@ -18,6 +18,14 @@ class AttendancePhotoResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        if ($request->user()?->can('hr') !== true) {
+            return [
+                'id' => $this->id,
+                'processed_filename' => $this->processed_filename,
+                'upload_status' => $this->upload_status->value,
+            ];
+        }
+
         return [
             'id' => $this->id,
             'attendance_record_id' => $this->attendance_record_id,
@@ -38,8 +46,8 @@ class AttendancePhotoResource extends JsonResource
             'drive_folder_path' => $this->drive_folder_path,
             'uploaded_at' => $this->uploaded_at?->toIso8601String(),
             'upload_attempts' => $this->upload_attempts,
-            'last_upload_error' => $this->when($request->user()?->isAdmin() === true, $this->last_upload_error),
-            'drive_web_view_link' => $this->when($request->user()?->isAdmin() === true, $this->drive_web_view_link),
+            'last_upload_error' => $this->last_upload_error,
+            'drive_web_view_link' => $this->drive_web_view_link,
             'reviewed_at' => $this->reviewed_at?->toIso8601String(),
             'review_notes' => $this->review_notes,
         ];

@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Attendance;
 
+use App\Enums\OfficialBusinessPeriod;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreOutsideWorkRequest extends FormRequest
 {
@@ -18,8 +20,9 @@ class StoreOutsideWorkRequest extends FormRequest
             'activity_name' => ['required', 'string', 'max:255'],
             'reason' => ['required', 'string', 'max:2000'],
             'work_date' => ['required', 'date', 'after_or_equal:'.now()->subDays(60)->toDateString(), 'before_or_equal:'.now()->addDays(60)->toDateString()],
-            'start_time' => ['required', 'date_format:H:i'],
-            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'start_time' => ['exclude_with:period', 'required_without:period', 'date_format:H:i'],
+            'period' => ['nullable', Rule::enum(OfficialBusinessPeriod::class)],
+            'end_time' => ['exclude_with:period', 'required_without:period', 'date_format:H:i', 'after:start_time'],
             'location' => ['required', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:2000'],
         ];

@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $paired_time_in_id
  * @property Carbon $recorded_at
  * @property Carbon $effective_at
+ * @property Carbon|null $face_verified_at
  * @property float|null $latitude
  * @property float|null $longitude
  * @property float|null $gps_accuracy_meters
@@ -67,6 +68,7 @@ class AttendanceRecord extends Model
     protected function casts(): array
     {
         return [
+            'face_verified_at' => 'datetime',
             'type' => AttendanceType::class,
             'source' => AttendanceSource::class,
             'geofence_status' => GeofenceStatus::class,

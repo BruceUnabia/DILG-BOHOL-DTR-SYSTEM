@@ -15,26 +15,33 @@ use App\Models\CorrectionRequest;
 use App\Models\Employee;
 use App\Models\OutsideWorkRecord;
 use App\Services\GoogleDrive\GoogleDriveConnector;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __invoke(GoogleDriveConnector $drive): Response
+    public function __invoke(Request $request, GoogleDriveConnector $drive): Response
     {
-        $today = AttendanceRecord::query()->notVoided()->whereDate('recorded_at', today());
+        $user = $request->user();
+        $attendance = AttendanceRecord::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('workplace_id', $user->workplace_id));
+        $employees = Employee::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('default_workplace_id', $user->workplace_id));
+        $today = (clone $attendance)->notVoided()->whereDate('recorded_at', today());
+        $reviewStatus = $user->isHumanResources() ? RequestStatus::Endorsed : RequestStatus::Pending;
 
         $photoCounts = AttendancePhoto::query()
+            ->when(! $user->isHumanResources(), fn (Builder $query) => $query->whereRaw('1 = 0'))
             ->selectRaw('upload_status, count(*) as total')
             ->groupBy('upload_status')
             ->pluck('total', 'upload_status');
 
         return Inertia::render('admin/Dashboard', [
             'stats' => [
-                'totalEmployees' => Employee::query()->where('is_active', true)->count(),
+                'totalEmployees' => (clone $employees)->where('is_active', true)->count(),
                 'todayTimeIns' => (clone $today)->where('type', AttendanceType::TimeIn)->count(),
                 'todayTimeOuts' => (clone $today)->where('type', AttendanceType::TimeOut)->count(),
-                'currentlyClockedIn' => AttendanceRecord::query()
+                'currentlyClockedIn' => (clone $attendance)
                     ->notVoided()
                     ->where('type', AttendanceType::TimeIn)
                     ->whereDoesntHave('timeOut', fn ($query) => $query->whereNull('voided_at'))
@@ -46,11 +53,11 @@ class DashboardController extends Controller
                     + (int) ($photoCounts[PhotoUploadStatus::Uploading->value] ?? 0),
                 'uploadedPhotos' => (int) ($photoCounts[PhotoUploadStatus::Uploaded->value] ?? 0),
                 'failedUploads' => (int) ($photoCounts[PhotoUploadStatus::Failed->value] ?? 0),
-                'pendingCorrections' => CorrectionRequest::query()->where('status', RequestStatus::Pending)->count(),
-                'pendingOutsideWork' => OutsideWorkRecord::query()->where('status', RequestStatus::Pending)->count(),
+                'pendingCorrections' => CorrectionRequest::query()->whereIn('employee_id', (clone $employees)->select('id'))->where('status', $reviewStatus)->count(),
+                'pendingOutsideWork' => OutsideWorkRecord::query()->whereIn('employee_id', (clone $employees)->select('id'))->where('status', $reviewStatus)->count(),
             ],
             'recentRecords' => AttendanceRecordResource::collection(
-                AttendanceRecord::query()
+                $attendance
                     ->with(['employee', 'workplace', 'photo'])
                     ->latest('recorded_at')
                     ->latest('id')
@@ -59,12 +66,13 @@ class DashboardController extends Controller
             ),
             'failedPhotos' => AttendancePhotoResource::collection(
                 AttendancePhoto::query()
+                    ->when(! $user->isHumanResources(), fn (Builder $query) => $query->whereRaw('1 = 0'))
                     ->where('upload_status', PhotoUploadStatus::Failed)
                     ->latest('id')
                     ->limit(5)
                     ->get(),
             ),
-            'driveConnected' => $drive->isConfigured() && $drive->isConnected(),
+            'driveConnected' => $user->isHumanResources() && $drive->isConfigured() && $drive->isConnected(),
         ]);
     }
 }

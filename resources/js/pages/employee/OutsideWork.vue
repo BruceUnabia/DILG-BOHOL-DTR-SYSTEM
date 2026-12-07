@@ -15,12 +15,10 @@ defineProps<{
         activity_name: string;
         reason: string;
         work_date: string;
-        start_time: string;
-        end_time: string;
+        period: string;
         location: string;
         remarks: string | null;
         status: RequestStatus;
-        review_notes: string | null;
     }[];
     today: string;
 }>();
@@ -30,11 +28,10 @@ const textareaClass =
 </script>
 
 <template>
-    <Head title="Outside work" />
-
     <div class="space-y-4">
+        <Head title="Official Business" />
         <div>
-            <h1 class="text-lg font-semibold">Outside Work (OW)</h1>
+            <h1 class="text-lg font-semibold">Official Business (OB)</h1>
             <p class="text-sm text-muted-foreground">
                 Log official work done away from the workplace.
             </p>
@@ -77,25 +74,20 @@ const textareaClass =
                         required
                     />
                 </div>
-                <div class="grid gap-1.5">
-                    <Label for="start_time">Start</Label>
-                    <Input
-                        id="start_time"
-                        name="start_time"
-                        type="time"
+                <label class="grid gap-1.5 text-sm">
+                    Period
+                    <select
+                        name="period"
+                        class="h-9 rounded-md border bg-background px-2"
                         required
-                    />
-                </div>
-                <div class="grid gap-1.5">
-                    <Label for="end_time">End</Label>
-                    <Input id="end_time" name="end_time" type="time" required />
-                </div>
+                    >
+                        <option value="whole_day">Whole day</option>
+                        <option value="morning">Morning</option>
+                        <option value="afternoon">Afternoon</option>
+                    </select>
+                </label>
             </div>
-            <InputError
-                :message="
-                    errors.work_date || errors.start_time || errors.end_time
-                "
-            />
+            <InputError :message="errors.work_date || errors.period" />
             <div class="grid gap-1.5">
                 <Label for="location">Location</Label>
                 <Input id="location" name="location" required />
@@ -136,11 +128,8 @@ const textareaClass =
                     </div>
                     <p class="text-xs text-muted-foreground">
                         {{ formatShortDate(record.work_date) }} ·
-                        {{ record.start_time }}–{{ record.end_time }} ·
+                        {{ record.period }} ·
                         {{ record.location }}
-                    </p>
-                    <p v-if="record.review_notes" class="text-xs">
-                        Note: {{ record.review_notes }}
                     </p>
                 </li>
             </ul>

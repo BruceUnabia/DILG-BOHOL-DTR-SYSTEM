@@ -48,6 +48,11 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function humanResources(): static
+    {
+        return $this->state(['role' => UserRole::HumanResources]);
+    }
+
     /**
      * Indicate that the model's email address should be unverified.
      */

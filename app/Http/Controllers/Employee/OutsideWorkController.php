@@ -28,12 +28,10 @@ class OutsideWorkController extends Controller
                     'activity_name' => $record->activity_name,
                     'reason' => $record->reason,
                     'work_date' => $record->work_date->toDateString(),
-                    'start_time' => substr($record->start_time, 0, 5),
-                    'end_time' => substr($record->end_time, 0, 5),
+                    'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
                     'remarks' => $record->remarks,
                     'status' => $record->status->value,
-                    'review_notes' => $record->review_notes,
                 ]),
             'today' => today()->toDateString(),
         ]);
@@ -43,7 +41,7 @@ class OutsideWorkController extends Controller
     {
         $this->employee($request)->outsideWorkRecords()->create($request->validated());
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Outside work submitted for review.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Official Business submitted for review.')]);
 
         return to_route('outside-work.index');
     }

@@ -27,11 +27,19 @@ class StoreAttendanceRequest extends FormRequest
             'location_error' => ['nullable', 'string', 'max:255'],
             'simulated' => ['sometimes', 'boolean'],
             'device_id' => ['nullable', 'string', 'max:64'],
+            'face_capture' => [
+                config()->boolean('dtr.face_verification.required') ? 'required' : 'nullable',
+                'image', 'mimes:jpeg,png', 'max:2048', 'dimensions:min_width=240,min_height=240,max_width=4096,max_height=4096',
+            ],
+            'face_followup' => [
+                config()->boolean('dtr.face_verification.required') ? 'required' : 'nullable',
+                'image', 'mimes:jpeg,png', 'max:2048', 'dimensions:min_width=240,min_height=240,max_width=4096,max_height=4096',
+            ],
         ];
     }
 
     /**
-     * Reject simulated coordinates unless the simulator is enabled on the server.
+     * Reserve simulated locations for seeded records.
      *
      * @return array<int, callable(Validator): void>
      */
@@ -39,12 +47,8 @@ class StoreAttendanceRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                if ($this->boolean('simulated') && ! config('dtr.location_simulator_enabled')) {
-                    $validator->errors()->add('simulated', 'The location simulator is disabled on this server.');
-                }
-
-                if ($this->boolean('simulated') && $this->input('latitude') === null) {
-                    $validator->errors()->add('latitude', 'Simulated attendance requires coordinates.');
+                if ($this->boolean('simulated')) {
+                    $validator->errors()->add('simulated', 'Simulated locations are not accepted for attendance.');
                 }
             },
         ];
@@ -56,7 +60,7 @@ class StoreAttendanceRequest extends FormRequest
     }
 
     /**
-     * Build the location reading from the submitted values. Simulated readings are labelled as such.
+     * Build the location reading from the submitted values.
      */
     public function locationReading(): LocationReading
     {
@@ -68,7 +72,7 @@ class StoreAttendanceRequest extends FormRequest
             latitude: $this->float('latitude'),
             longitude: $this->float('longitude'),
             accuracyMeters: $this->input('accuracy') === null ? null : $this->float('accuracy'),
-            source: $this->boolean('simulated') ? LocationSource::Simulated : LocationSource::Gps,
+            source: LocationSource::Gps,
         );
     }
 }

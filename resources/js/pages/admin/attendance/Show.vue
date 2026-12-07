@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { ExternalLink, RefreshCw, ShieldAlert, ShieldCheck } from '@lucide/vue';
 import { computed, ref } from 'vue';
@@ -44,6 +45,7 @@ defineOptions({
     layout: { breadcrumbs: [{ title: 'Attendance', href: index() }] },
 });
 
+const auth = usePage().props.auth;
 const photo = computed(() => record.value.photo ?? null);
 const photoSource = ref<'drive' | 'local'>(
     photo.value?.upload_status === 'uploaded' ? 'drive' : 'local',
@@ -163,6 +165,14 @@ function retryUpload(): void {
                     <dl
                         class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm"
                     >
+                        <dt class="text-muted-foreground">Face verified</dt>
+                        <dd>
+                            {{
+                                record.face_verified_at
+                                    ? formatDateTime(record.face_verified_at)
+                                    : '—'
+                            }}
+                        </dd>
                         <dt class="text-muted-foreground">Workplace</dt>
                         <dd>{{ workplace.name }}</dd>
                         <dt class="text-muted-foreground">Source</dt>
@@ -280,7 +290,11 @@ function retryUpload(): void {
 
         <!-- Photo -->
         <section
-            v-if="record.type === 'time_out'"
+            v-if="
+                auth.isHumanResources &&
+                record.type === 'time_out' &&
+                !record.face_verified_at
+            "
             class="rounded-xl border bg-card p-4"
         >
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">

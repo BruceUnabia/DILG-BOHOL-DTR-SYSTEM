@@ -4,9 +4,14 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import AuthLayout from '@/layouts/AuthLayout.vue';
 import EmployeeLayout from '@/layouts/EmployeeLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
+import { dilgThemeEnabled } from '@/lib/dilgTheme';
 import { initializeFlashToast } from '@/lib/flashToast';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+
+if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('dilg-theme', dilgThemeEnabled);
+}
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

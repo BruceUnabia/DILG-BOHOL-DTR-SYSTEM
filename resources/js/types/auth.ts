@@ -13,6 +13,8 @@ export type User = {
 export type Auth = {
     user: User;
     isAdmin: boolean;
+    isHumanResources: boolean;
+    isOfficeAdmin: boolean;
 };
 
 export type Passkey = {

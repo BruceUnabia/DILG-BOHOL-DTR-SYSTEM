@@ -32,13 +32,16 @@ test('a scanned employee can time in and the server clock is used', function () 
     ])
         ->assertCreated()
         ->assertJsonPath('data.transaction_number', 'DTR-00001')
-        ->assertJsonPath('data.geofence_status', 'within');
+        ->assertJsonMissingPath('data.geofence_status')
+        ->assertJsonMissingPath('data.latitude')
+        ->assertJsonMissingPath('data.gps_accuracy_meters');
 
     expect(AttendanceRecord::sole())
         ->type->toBe(AttendanceType::TimeIn)
         ->recorded_at->toDateTimeString()->toBe(now()->toDateTimeString())
         ->access_code_id->toBe($accessCode->id)
         ->workplace_id->toBe($employee->default_workplace_id)
+        ->geofence_status->toBe(GeofenceStatus::Within)
         ->location_source->toBe(LocationSource::Gps)
         ->device_id->toBe(Device::sole()->id);
 });
@@ -137,9 +140,12 @@ test('attendance outside the geofence is accepted and flagged', function () {
         'accuracy' => 8,
     ])
         ->assertCreated()
-        ->assertJsonPath('data.geofence_status', 'outside');
+        ->assertJsonMissingPath('data.geofence_status')
+        ->assertJsonMissingPath('data.distance_meters');
 
-    expect(AttendanceRecord::sole()->distance_meters)->toBeGreaterThan(1_000);
+    expect(AttendanceRecord::sole())
+        ->geofence_status->toBe(GeofenceStatus::Outside)
+        ->distance_meters->toBeGreaterThan(1_000);
 });
 
 test('denied or unavailable location is recorded as unverified', function () {
@@ -156,8 +162,7 @@ test('denied or unavailable location is recorded as unverified', function () {
         ->location_error->toBe('User denied Geolocation');
 });
 
-test('simulated coordinates are refused while the simulator is disabled', function () {
-    config(['dtr.location_simulator_enabled' => false]);
+test('simulated coordinates are refused for employee punches', function () {
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
@@ -166,22 +171,22 @@ test('simulated coordinates are refused while the simulator is disabled', functi
         ->assertJsonValidationErrors('simulated');
 });
 
-test('simulated coordinates are stored as simulated when the simulator is enabled', function () {
+test('the former simulator setting cannot enable simulated employee punches', function () {
     config(['dtr.location_simulator_enabled' => true]);
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
     $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
-        ->assertCreated()
-        ->assertJsonPath('data.is_simulated', true);
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('simulated');
 
-    expect(AttendanceRecord::sole()->location_source)->toBe(LocationSource::Simulated);
+    expect(AttendanceRecord::count())->toBe(0);
 });
 
 test('administrators and guests cannot record attendance', function () {
     $this->postJson(route('attendance.store'), ['type' => 'time_in'])->assertUnauthorized();
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->humanResources()->create())
         ->postJson(route('attendance.store'), ['type' => 'time_in'])
         ->assertForbidden();
 });

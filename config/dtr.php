@@ -31,18 +31,11 @@ return [
 
     'default_max_gps_accuracy_meters' => (int) env('DTR_DEFAULT_MAX_GPS_ACCURACY_METERS', 100),
 
-    /*
-    |--------------------------------------------------------------------------
-    | Location Simulator
-    |--------------------------------------------------------------------------
-    |
-    | Testing aid only. When enabled, employees may submit typed coordinates.
-    | They are stored with location_source = "simulated" and always shown as
-    | SIMULATED, never as genuine GPS evidence.
-    |
-    */
-
-    'location_simulator_enabled' => (bool) env('DTR_LOCATION_SIMULATOR', false),
+    'face_verification' => [
+        'required' => (bool) env('DTR_FACE_VERIFICATION_REQUIRED', true),
+        'url' => env('DTR_FACE_VERIFICATION_URL', 'http://127.0.0.1:8181'),
+        'token' => env('DTR_FACE_VERIFICATION_TOKEN', ''),
+    ],
 
     /*
     |--------------------------------------------------------------------------

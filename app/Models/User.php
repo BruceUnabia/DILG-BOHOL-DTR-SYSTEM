@@ -8,6 +8,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -30,9 +31,10 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  * @property UserRole $role
  * @property bool $is_active
+ * @property int|null $workplace_id
  * @property-read Employee|null $employee
  */
-#[Fillable(['name', 'email', 'password', 'role', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'role', 'is_active', 'workplace_id'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -75,6 +77,27 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function isAdmin(): bool
     {
+        return $this->role !== UserRole::Employee;
+    }
+
+    /** @return BelongsTo<Workplace, $this> */
+    public function workplace(): BelongsTo
+    {
+        return $this->belongsTo(Workplace::class);
+    }
+
+    public function isHumanResources(): bool
+    {
+        return $this->role === UserRole::HumanResources;
+    }
+
+    public function isOfficeAdmin(): bool
+    {
         return $this->role === UserRole::Admin;
+    }
+
+    public function canAccessWorkplace(?int $workplaceId): bool
+    {
+        return ! $this->isOfficeAdmin() || ($workplaceId !== null && $this->workplace_id === $workplaceId);
     }
 }

@@ -18,7 +18,7 @@ use Illuminate\Support\Carbon;
  * @property string $code
  * @property string|null $label
  * @property int|null $created_by
- * @property Carbon $expires_at
+ * @property Carbon|null $expires_at
  * @property Carbon|null $revoked_at
  * @property int|null $revoked_by
  * @property int $use_count
@@ -27,7 +27,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Workplace $workplace
  */
-#[Fillable(['workplace_id', 'token', 'code', 'label', 'created_by', 'expires_at', 'revoked_at', 'revoked_by'])]
+#[Fillable(['workplace_id', 'permanent_workplace_id', 'token', 'code', 'label', 'created_by', 'expires_at', 'revoked_at', 'revoked_by'])]
 #[Hidden(['token'])]
 class AccessCode extends Model
 {
@@ -75,7 +75,7 @@ class AccessCode extends Model
 
     public function isExpired(): bool
     {
-        return $this->expires_at->isPast();
+        return $this->expires_at?->isPast() ?? false;
     }
 
     public function isRevoked(): bool

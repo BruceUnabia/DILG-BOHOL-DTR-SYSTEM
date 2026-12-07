@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Form, Head, Link, router } from '@inertiajs/vue3';
+import { Form, Head, Link, router, usePage } from '@inertiajs/vue3';
 import { QrCode } from '@lucide/vue';
 import type { BadgeTone } from '@/components/dtr/StatusBadge.vue';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
@@ -24,8 +24,8 @@ type AccessCodeRow = {
     expires_at: string;
     revoked_at: string | null;
     status: 'active' | 'expired' | 'revoked';
-    use_count: number;
-    last_used_at: string | null;
+    use_count?: number;
+    last_used_at?: string | null;
 };
 
 defineProps<{
@@ -49,6 +49,7 @@ function revokeCode(code: AccessCodeRow): void {
         router.post(revoke.url(code.id), {}, { preserveScroll: true });
     }
 }
+const showUsage = usePage().props.auth.isHumanResources;
 </script>
 
 <template>
@@ -129,8 +130,15 @@ function revokeCode(code: AccessCodeRow): void {
                         <th class="px-3 py-2 font-medium">Workplace</th>
                         <th class="px-3 py-2 font-medium">Status</th>
                         <th class="px-3 py-2 font-medium">Expires</th>
-                        <th class="px-3 py-2 text-right font-medium">Uses</th>
-                        <th class="px-3 py-2 font-medium">Last used</th>
+                        <th
+                            v-if="showUsage"
+                            class="px-3 py-2 text-right font-medium"
+                        >
+                            Uses
+                        </th>
+                        <th v-if="showUsage" class="px-3 py-2 font-medium">
+                            Last used
+                        </th>
                         <th class="px-3 py-2 font-medium">Created by</th>
                         <th class="px-3 py-2">
                             <span class="sr-only">Actions</span>
@@ -140,7 +148,7 @@ function revokeCode(code: AccessCodeRow): void {
                 <tbody class="divide-y">
                     <tr v-if="accessCodes.length === 0">
                         <td
-                            colspan="8"
+                            :colspan="showUsage ? 8 : 6"
                             class="px-3 py-8 text-center text-muted-foreground"
                         >
                             No codes generated yet.
@@ -174,10 +182,16 @@ function revokeCode(code: AccessCodeRow): void {
                         <td class="px-3 py-2 whitespace-nowrap">
                             {{ formatDateTime(code.expires_at) }}
                         </td>
-                        <td class="px-3 py-2 text-right tabular-nums">
+                        <td
+                            v-if="showUsage"
+                            class="px-3 py-2 text-right tabular-nums"
+                        >
                             {{ code.use_count }}
                         </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
+                        <td
+                            v-if="showUsage"
+                            class="px-3 py-2 whitespace-nowrap"
+                        >
                             {{ formatDateTime(code.last_used_at) }}
                         </td>
                         <td class="px-3 py-2">{{ code.created_by ?? '—' }}</td>

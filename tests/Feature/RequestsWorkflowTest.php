@@ -9,31 +9,43 @@ use App\Models\CorrectionRequest;
 use App\Models\OutsideWorkRecord;
 use App\Models\User;
 
-test('employees submit outside work and administrators approve it', function () {
+test('employees file Official Business for office endorsement and HR approval', function () {
     $employee = employeeAt();
-    $admin = User::factory()->admin()->create();
+    $admin = User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]);
+    $hr = User::factory()->humanResources()->create();
 
     $this->actingAs($employee->user)
         ->post(route('outside-work.store'), [
             'activity_name' => 'Client meeting',
             'reason' => 'Contract signing',
             'work_date' => today()->toDateString(),
-            'start_time' => '09:00',
-            'end_time' => '11:30',
+            'period' => 'morning',
             'location' => 'Makati',
         ])
         ->assertRedirect(route('outside-work.index'));
 
     $record = OutsideWorkRecord::sole();
     expect($record->status)->toBe(RequestStatus::Pending);
+    expect($record->start_time)->toBeNull();
+    expect($record->end_time)->toBeNull();
+
+    $this->actingAs($hr)
+        ->post(route('admin.outside-work.review', $record), ['decision' => 'approve'])
+        ->assertRedirect();
+    expect($record->fresh()->status)->toBe(RequestStatus::Pending);
 
     $this->actingAs($admin)
         ->post(route('admin.outside-work.review', $record), ['decision' => 'approve', 'notes' => 'OK'])
         ->assertRedirect();
+    expect($record->fresh())->status->toBe(RequestStatus::Endorsed)->endorsed_by->toBe($admin->id);
+
+    $this->actingAs($hr)
+        ->post(route('admin.outside-work.review', $record), ['decision' => 'approve'])
+        ->assertRedirect();
 
     expect($record->fresh())
         ->status->toBe(RequestStatus::Approved)
-        ->reviewed_by->toBe($admin->id);
+        ->reviewed_by->toBe($hr->id);
 });
 
 test('outside work requires an end time after the start time', function () {
@@ -69,7 +81,12 @@ test('approving a missing time-out adds a correction time-out and keeps the orig
 
     $correction = CorrectionRequest::sole();
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
+        ->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
+        ->assertRedirect();
+    expect($correction->fresh()->status)->toBe(RequestStatus::Endorsed);
+
+    $this->actingAs(User::factory()->humanResources()->create())
         ->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
         ->assertRedirect();
 
@@ -96,7 +113,12 @@ test('approving an incorrect-time correction changes only the effective time and
         'proposed_time' => now()->subHour(),
     ]);
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
+        ->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
+        ->assertRedirect();
+    expect($correction->fresh()->status)->toBe(RequestStatus::Endorsed);
+
+    $this->actingAs(User::factory()->humanResources()->create())
         ->post(route('admin.corrections.review', $correction), ['decision' => 'approve']);
 
     $record->refresh();
@@ -117,7 +139,12 @@ test('approving a duplicate voids the record instead of deleting it', function (
         'proposed_time' => null,
     ]);
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
+        ->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
+        ->assertRedirect();
+    expect($correction->fresh()->status)->toBe(RequestStatus::Endorsed);
+
+    $this->actingAs(User::factory()->humanResources()->create())
         ->post(route('admin.corrections.review', $correction), ['decision' => 'approve']);
 
     expect($record->fresh()->voided_at)->not->toBeNull()
@@ -128,7 +155,7 @@ test('rejecting a correction leaves attendance untouched', function () {
     $employee = employeeAt();
     $correction = CorrectionRequest::factory()->create(['employee_id' => $employee->id, 'type' => 'missing_time_in']);
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
         ->post(route('admin.corrections.review', $correction), ['decision' => 'reject', 'notes' => 'No evidence']);
 
     expect($correction->fresh()->status)->toBe(RequestStatus::Rejected)

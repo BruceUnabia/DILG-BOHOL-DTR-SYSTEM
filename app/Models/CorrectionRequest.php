@@ -24,6 +24,8 @@ use Illuminate\Support\Carbon;
  * @property RequestStatus $status
  * @property int|null $reviewed_by
  * @property Carbon|null $reviewed_at
+ * @property Carbon|null $endorsed_at
+ * @property string|null $endorsement_notes
  * @property string|null $review_notes
  * @property int|null $resulting_attendance_record_id
  * @property Carbon|null $created_at
@@ -50,6 +52,7 @@ class CorrectionRequest extends Model
             'proposed_time' => 'datetime',
             'proposed_end_time' => 'datetime',
             'reviewed_at' => 'datetime',
+            'endorsed_at' => 'datetime',
             'original_values' => 'array',
         ];
     }
@@ -84,5 +87,11 @@ class CorrectionRequest extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function endorser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'endorsed_by');
     }
 }

@@ -8,11 +8,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDateTime } from '@/lib/dtr';
 import { store } from '@/routes/corrections';
-import type { AttendanceRecord, CorrectionRequest } from '@/types/dtr';
+import type { AttendanceSummary, CorrectionRequest } from '@/types/dtr';
 
 const props = defineProps<{
     requests: { data: CorrectionRequest[] };
-    records: { data: AttendanceRecord[] };
+    records: { data: AttendanceSummary[] };
     selectedRecordId: number | null;
 }>();
 
@@ -63,9 +63,8 @@ const fieldClass =
 </script>
 
 <template>
-    <Head title="Correction requests" />
-
     <div class="space-y-4">
+        <Head title="Correction requests" />
         <div>
             <h1 class="text-lg font-semibold">Attendance correction</h1>
             <p class="text-sm text-muted-foreground">
@@ -201,9 +200,7 @@ const fieldClass =
                     </div>
                     <p class="text-xs text-muted-foreground">
                         <template v-if="request.attendance_record"
-                            >{{
-                                request.attendance_record.transaction_number
-                            }}
+                            >{{ request.attendance_record.transaction_number }}
                             ·
                         </template>
                         <template v-if="request.proposed_time"
@@ -213,9 +210,6 @@ const fieldClass =
                         Filed {{ formatDateTime(request.created_at) }}
                     </p>
                     <p class="text-sm">{{ request.reason }}</p>
-                    <p v-if="request.review_notes" class="text-xs">
-                        Admin note: {{ request.review_notes }}
-                    </p>
                 </li>
             </ul>
         </section>

@@ -1,15 +1,61 @@
 <?php
 
+use App\Enums\GeofenceStatus;
+use App\Enums\LocationSource;
+use App\Enums\UserRole;
 use App\Models\AccessCode;
 use App\Models\AttendancePhoto;
 use App\Models\AttendanceRecord;
+use App\Models\CorrectionRequest;
+use App\Models\OutsideWorkRecord;
 use App\Models\User;
+use App\Models\Workplace;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('administrators are sent from /dashboard to the admin dashboard', function () {
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->humanResources()->create())
         ->get(route('dashboard'))
         ->assertRedirect(route('admin.dashboard'));
+});
+
+test('HR creates office admins and provincial directors with their respective access', function () {
+    $office = Workplace::factory()->create();
+    $employee = employeeAt($office);
+    $otherOfficeEmployee = employeeAt();
+    $hr = User::factory()->humanResources()->create();
+    $account = [
+        'full_name' => 'Office reviewer',
+        'email' => 'office-reviewer@example.test',
+        'password' => 'long-test-password',
+        'role' => 'admin',
+        'default_workplace_id' => $office->id,
+    ];
+
+    $this->actingAs($employee->user)->post(route('admin.employees.store'), $account)->assertForbidden();
+    $this->actingAs($hr)->post(route('admin.employees.store'), $account)->assertRedirect(route('admin.employees.index'));
+    $this->post(route('admin.employees.store'), [
+        ...$account, 'role' => 'pd', 'email' => 'provincial-director@example.test', 'default_workplace_id' => null,
+    ])->assertRedirect(route('admin.employees.index'));
+
+    $admin = User::where('email', $account['email'])->sole();
+    $director = User::where('role', UserRole::ProvincialDirector)->sole();
+    $record = AttendanceRecord::factory()->create([
+        'employee_id' => $otherOfficeEmployee->id, 'workplace_id' => $otherOfficeEmployee->default_workplace_id,
+    ]);
+
+    expect($admin)->role->toBe(UserRole::Admin)->workplace_id->toBe($office->id);
+    $this->actingAs($admin)->get(route('admin.workplaces.create'))->assertForbidden();
+    $this->get(route('dashboard'))->assertRedirect(route('admin.outside-work.index'));
+    $this->get(route('admin.dashboard'))->assertForbidden();
+    $this->get(route('admin.attendance.index'))->assertForbidden();
+    $this->get(route('admin.attendance.show', $record))->assertForbidden();
+    $this->get(route('admin.map'))->assertForbidden();
+    $this->get(route('admin.audit-logs.index'))->assertForbidden();
+    $this->actingAs($director)->get(route('admin.attendance.show', $record))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('record.geofence_status', 'within')->where('record.distance_meters', 0));
+    $this->get(route('admin.map'))->assertOk();
+    $this->get(route('admin.audit-logs.index'))->assertOk();
+    $this->post(route('admin.employees.store'), $account)->assertForbidden();
 });
 
 test('employees see their attendance dashboard with today\'s state', function () {
@@ -26,7 +72,73 @@ test('employees see their attendance dashboard with today\'s state', function ()
             ->where('todayTimeIn.transaction_number', $timeIn->transaction_number)
             ->where('todayTimeOut', null)
             ->has('recent', 1)
+            ->missing('recent.0.distance_meters')
+            ->missing('openTimeIn.geofence_status')
+            ->missing('todayTimeIn.latitude')
+            ->missing('simulator')
             ->where('scannedCode', null));
+});
+
+test('employee history and requests hide monitoring and internal reviews from historical records', function () {
+    $employee = employeeAt();
+    $record = AttendanceRecord::factory()->create([
+        'employee_id' => $employee->id,
+        'workplace_id' => $employee->default_workplace_id,
+        'geofence_status' => GeofenceStatus::Outside,
+        'location_source' => LocationSource::Simulated,
+        'distance_meters' => 445,
+    ]);
+    CorrectionRequest::factory()->create([
+        'employee_id' => $employee->id,
+        'attendance_record_id' => $record->id,
+        'original_values' => ['geofence_status' => 'outside', 'latitude' => 9.6516, 'transaction_number' => $record->transaction_number],
+        'review_notes' => 'Internal correction note',
+        'endorsement_notes' => 'Internal endorsement note',
+    ]);
+    OutsideWorkRecord::factory()->create(['employee_id' => $employee->id, 'review_notes' => 'Internal Official Business note']);
+
+    $this->actingAs($employee->user)->get(route('attendance.history'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.workplace.name', $employee->defaultWorkplace->name)
+            ->missing('records.data.0.geofence_status')
+            ->missing('records.data.0.distance_meters')
+            ->missing('records.data.0.is_simulated')
+            ->missing('records.data.0.photo'));
+    $this->get(route('corrections.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('requests.data.0.attendance_record.id', $record->id)
+            ->missing('requests.data.0.attendance_record.geofence_status')
+            ->missing('requests.data.0.original_values')
+            ->missing('requests.data.0.review_notes')
+            ->missing('requests.data.0.endorsement_notes')
+            ->missing('requests.data.0.reviewer')
+            ->missing('records.data.0.distance_meters'));
+    $this->get(route('outside-work.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('records.0.status', 'pending')->missing('records.0.review_notes'));
+
+    $officeAdmin = User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]);
+    $this->actingAs($officeAdmin)->get(route('admin.corrections.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('requests.data.0.original_values.transaction_number', $record->transaction_number)
+            ->missing('requests.data.0.original_values.geofence_status')
+            ->missing('requests.data.0.attendance_record.distance_meters'));
+});
+
+test('office admins manage scoped QR codes without monitoring metadata', function () {
+    $workplace = Workplace::factory()->create();
+    $admin = User::factory()->admin()->create(['workplace_id' => $workplace->id]);
+    $code = AccessCode::factory()->create(['workplace_id' => $workplace->id]);
+
+    $this->actingAs($admin)->get(route('admin.workplaces.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('workplaces.0.id', $workplace->id)
+            ->missing('workplaces.0.latitude')
+            ->missing('workplaces.0.geofence_radius_meters')
+            ->missing('workplaces.0.attendance_records_count'));
+    $this->get(route('admin.access-codes.index'))
+        ->assertInertia(fn (Assert $page) => $page->missing('accessCodes.0.use_count')->missing('accessCodes.0.last_used_at'));
+    $this->get(route('admin.access-codes.show', $code))
+        ->assertInertia(fn (Assert $page) => $page->has('qrPayload')->missing('uses')->missing('accessCode.use_count'));
 });
 
 test('opening the QR link passes the scanned code to the dashboard', function () {
@@ -69,7 +181,7 @@ dataset('admin pages', [
 test('admin pages render for administrators', function (string $routeName, array $parameters, string $component) {
     AttendancePhoto::factory()->create();
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->humanResources()->create())
         ->get(route($routeName, $parameters))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component($component));
@@ -86,7 +198,7 @@ test('admin pages are forbidden to employees', function (string $routeName, arra
 test('the attendance detail page shows the record and its photo', function () {
     $photo = AttendancePhoto::factory()->create();
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->humanResources()->create())
         ->get(route('admin.attendance.show', $photo->attendance_record_id))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
@@ -96,7 +208,7 @@ test('the attendance detail page shows the record and its photo', function () {
 });
 
 test('the access code page shows a QR code only while the code is active', function () {
-    $admin = User::factory()->admin()->create();
+    $admin = User::factory()->humanResources()->create();
     $active = AccessCode::factory()->create();
     $expired = AccessCode::factory()->expired()->create();
 

@@ -175,7 +175,7 @@ test('an administrator can retry a failed upload', function () {
     Queue::fake([UploadAttendancePhotoToDrive::class]);
     $photo = AttendancePhoto::factory()->failed()->create();
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->humanResources()->create())
         ->post(route('admin.photos.retry', $photo))
         ->assertRedirect();
 
@@ -191,7 +191,7 @@ test('administrators view an uploaded photo by downloading it from Drive', funct
     $photo = storedPhoto();
     UploadAttendancePhotoToDrive::dispatchSync($photo);
 
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->humanResources()->create())
         ->get(route('admin.photos.image', $photo))
         ->assertOk()
         ->assertHeader('X-Photo-Source', 'google-drive')

@@ -7,6 +7,7 @@ defineProps<{ status: RequestStatus }>();
 
 const tones: Record<RequestStatus, BadgeTone> = {
     pending: 'yellow',
+    endorsed: 'yellow',
     approved: 'green',
     rejected: 'red',
 };

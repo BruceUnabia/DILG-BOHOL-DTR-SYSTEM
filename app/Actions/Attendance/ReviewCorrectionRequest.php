@@ -28,10 +28,20 @@ class ReviewCorrectionRequest
 {
     public function approve(CorrectionRequest $correction, User $reviewer, ?string $notes = null): CorrectionRequest
     {
-        $this->ensurePending($correction);
-
         return DB::transaction(function () use ($correction, $reviewer, $notes) {
-            Employee::query()->whereKey($correction->employee_id)->lockForUpdate()->firstOrFail();
+            $this->lockForReview($correction, $reviewer);
+
+            if ($reviewer->isOfficeAdmin()) {
+                $correction->forceFill([
+                    'status' => RequestStatus::Endorsed,
+                    'endorsed_by' => $reviewer->id,
+                    'endorsed_at' => now(),
+                    'endorsement_notes' => $notes,
+                ])->save();
+                AuditLog::record('correction.endorsed', $correction, null, ['notes' => $notes]);
+
+                return $correction;
+            }
 
             $resultingRecord = match ($correction->type) {
                 CorrectionType::MissingTimeIn => $this->addMissingTimeIn($correction),
@@ -60,18 +70,19 @@ class ReviewCorrectionRequest
 
     public function reject(CorrectionRequest $correction, User $reviewer, ?string $notes = null): CorrectionRequest
     {
-        $this->ensurePending($correction);
+        return DB::transaction(function () use ($correction, $reviewer, $notes) {
+            $this->lockForReview($correction, $reviewer);
+            $correction->forceFill([
+                'status' => RequestStatus::Rejected,
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+                'review_notes' => $notes,
+            ])->save();
 
-        $correction->forceFill([
-            'status' => RequestStatus::Rejected,
-            'reviewed_by' => $reviewer->id,
-            'reviewed_at' => now(),
-            'review_notes' => $notes,
-        ])->save();
+            AuditLog::record('correction.rejected', $correction, null, ['notes' => $notes]);
 
-        AuditLog::record('correction.rejected', $correction, null, ['notes' => $notes]);
-
-        return $correction;
+            return $correction;
+        });
     }
 
     private function addMissingTimeIn(CorrectionRequest $correction): AttendanceRecord
@@ -199,10 +210,19 @@ class ReviewCorrectionRequest
         return $time;
     }
 
-    private function ensurePending(CorrectionRequest $correction): void
+    private function lockForReview(CorrectionRequest $correction, User $reviewer): void
     {
-        if ($correction->status !== RequestStatus::Pending) {
-            throw ValidationException::withMessages(['correction' => 'This request has already been reviewed.']);
+        $employee = Employee::query()->whereKey($correction->employee_id)->lockForUpdate()->firstOrFail();
+        abort_unless($reviewer->canAccessWorkplace($employee->default_workplace_id), 404);
+        $current = CorrectionRequest::query()->whereKey($correction->id)->lockForUpdate()->firstOrFail();
+        if ($current->attendance_record_id !== null) {
+            abort_unless($reviewer->canAccessWorkplace($current->attendanceRecord?->workplace_id), 404);
+        }
+
+        $expected = $reviewer->isOfficeAdmin() ? RequestStatus::Pending : RequestStatus::Endorsed;
+
+        if ($current->status !== $expected) {
+            throw ValidationException::withMessages(['correction' => 'This request is not awaiting your review.']);
         }
     }
 }

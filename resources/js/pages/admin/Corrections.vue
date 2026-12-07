@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { reactive, ref, watch } from 'vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
@@ -50,6 +51,7 @@ function decide(
         { preserveScroll: true },
     );
 }
+const auth = usePage().props.auth;
 </script>
 
 <template>
@@ -73,6 +75,7 @@ function decide(
             >
                 <option value="">All</option>
                 <option value="pending">Pending</option>
+                <option value="endorsed">Awaiting HR</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
             </select>
@@ -112,6 +115,7 @@ function decide(
                     <template v-if="request.attendance_record">
                         <p>
                             <Link
+                                v-if="!auth.isOfficeAdmin"
                                 :href="showRecord(request.attendance_record.id)"
                                 class="font-mono text-primary hover:underline"
                             >
@@ -119,6 +123,9 @@ function decide(
                                     request.attendance_record.transaction_number
                                 }}
                             </Link>
+                            <span v-else class="font-mono">{{
+                                request.attendance_record.transaction_number
+                            }}</span>
                             · {{ request.attendance_record.type_label }}
                         </p>
                         <p>
@@ -138,6 +145,7 @@ function decide(
                             }}
                         </p>
                         <GeofenceBadge
+                            v-if="request.attendance_record.geofence_status"
                             class="mt-1"
                             :status="request.attendance_record.geofence_status"
                             :simulated="request.attendance_record.is_simulated"
@@ -175,8 +183,18 @@ function decide(
                 </div>
             </div>
 
+            <p v-if="request.endorser" class="text-xs text-muted-foreground">
+                Endorsed by {{ request.endorser }} on
+                {{ formatDateTime(request.endorsed_at) }}
+                <span v-if="request.endorsement_notes">
+                    · {{ request.endorsement_notes }}</span
+                >
+            </p>
             <p
-                v-if="request.status !== 'pending'"
+                v-if="
+                    request.status === 'approved' ||
+                    request.status === 'rejected'
+                "
                 class="mt-3 text-sm text-muted-foreground"
             >
                 Reviewed by {{ request.reviewer ?? '—' }} on
@@ -185,7 +203,10 @@ function decide(
                     >— {{ request.review_notes }}</span
                 >
                 <Link
-                    v-if="request.resulting_attendance_record_id"
+                    v-if="
+                        !auth.isOfficeAdmin &&
+                        request.resulting_attendance_record_id
+                    "
                     :href="showRecord(request.resulting_attendance_record_id)"
                     class="ml-1 text-primary hover:underline"
                 >
@@ -194,7 +215,10 @@ function decide(
             </p>
 
             <div
-                v-if="request.status === 'pending'"
+                v-if="
+                    (auth.isOfficeAdmin && request.status === 'pending') ||
+                    (auth.isHumanResources && request.status === 'endorsed')
+                "
                 class="mt-3 flex flex-wrap gap-2"
             >
                 <Input
@@ -206,7 +230,7 @@ function decide(
                     size="sm"
                     class="bg-emerald-600 text-white hover:bg-emerald-700"
                     @click="decide(request, 'approve')"
-                    >Approve</Button
+                    >{{ auth.isOfficeAdmin ? 'Endorse' : 'Approve' }}</Button
                 >
                 <Button
                     size="sm"

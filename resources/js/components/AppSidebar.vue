@@ -35,6 +35,7 @@ import { index as accessCodes } from '@/routes/admin/access-codes';
 import { index as attendance } from '@/routes/admin/attendance';
 import { index as auditLogs } from '@/routes/admin/audit-logs';
 import { index as adminCorrections } from '@/routes/admin/corrections';
+import { index as dailyTimeRecord } from '@/routes/admin/daily-time-record';
 import { index as employees } from '@/routes/admin/employees';
 import { show as googleDrive } from '@/routes/admin/google-drive';
 import { index as adminOutsideWork } from '@/routes/admin/outside-work';
@@ -47,31 +48,54 @@ import type { NavItem } from '@/types';
 
 const page = usePage();
 const isAdmin = computed(() => page.props.auth.isAdmin);
+const isHumanResources = computed(() => page.props.auth.isHumanResources);
+const isOfficeAdmin = computed(() => page.props.auth.isOfficeAdmin);
 
-const monitoringItems: NavItem[] = [
+const monitoringItems = computed<NavItem[]>(() => [
     { title: 'Dashboard', href: adminDashboard(), icon: LayoutGrid },
     { title: 'Attendance', href: attendance(), icon: ListChecks },
     { title: 'Geofence Map', href: adminMap(), icon: MapIcon },
-    { title: 'Drive Uploads', href: photos(), icon: Images },
-];
+    ...(isHumanResources.value
+        ? [{ title: 'Drive Uploads', href: photos(), icon: Images }]
+        : []),
+]);
 
-const requestItems: NavItem[] = [
+const requestItems = computed<NavItem[]>(() => [
     { title: 'Corrections', href: adminCorrections(), icon: ClipboardCheck },
-    { title: 'Outside Work', href: adminOutsideWork(), icon: Briefcase },
-];
+    { title: 'Official Business', href: adminOutsideWork(), icon: Briefcase },
+    ...(isHumanResources.value || isOfficeAdmin.value
+        ? [
+              {
+                  title: 'Daily Time Record',
+                  href: dailyTimeRecord(),
+                  icon: ScrollText,
+              },
+          ]
+        : []),
+]);
 
-const setupItems: NavItem[] = [
-    { title: 'Access Codes', href: accessCodes(), icon: QrCode },
-    { title: 'Workplaces', href: workplaces(), icon: Building2 },
-    { title: 'Employees', href: employees(), icon: Users },
-    { title: 'Google Drive', href: googleDrive(), icon: HardDrive },
-    { title: 'Audit Log', href: auditLogs(), icon: ScrollText },
-];
+const setupItems = computed<NavItem[]>(() => [
+    ...(isHumanResources.value || isOfficeAdmin.value
+        ? [
+              { title: 'Access Codes', href: accessCodes(), icon: QrCode },
+              { title: 'Workplaces', href: workplaces(), icon: Building2 },
+          ]
+        : []),
+    ...(isHumanResources.value
+        ? [
+              { title: 'Accounts', href: employees(), icon: Users },
+              { title: 'Google Drive', href: googleDrive(), icon: HardDrive },
+          ]
+        : []),
+    ...(!isOfficeAdmin.value
+        ? [{ title: 'Audit Log', href: auditLogs(), icon: ScrollText }]
+        : []),
+]);
 
 const employeeItems: NavItem[] = [
     { title: 'Attendance', href: dashboard(), icon: House },
     { title: 'History', href: history(), icon: History },
-    { title: 'Outside Work', href: outsideWork(), icon: Briefcase },
+    { title: 'Official Business', href: outsideWork(), icon: Briefcase },
     { title: 'Corrections', href: corrections(), icon: ClipboardPen },
 ];
 </script>
@@ -92,7 +116,11 @@ const employeeItems: NavItem[] = [
 
         <SidebarContent>
             <template v-if="isAdmin">
-                <NavMain label="Monitoring" :items="monitoringItems" />
+                <NavMain
+                    v-if="!isOfficeAdmin"
+                    label="Monitoring"
+                    :items="monitoringItems"
+                />
                 <NavMain label="Requests" :items="requestItems" />
                 <NavMain label="Setup" :items="setupItems" />
             </template>

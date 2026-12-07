@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OfficialBusinessPeriod;
 use App\Enums\RequestStatus;
 use Database\Factories\OutsideWorkRecordFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -16,19 +17,22 @@ use Illuminate\Support\Carbon;
  * @property string $activity_name
  * @property string $reason
  * @property Carbon $work_date
- * @property string $start_time
- * @property string $end_time
+ * @property OfficialBusinessPeriod|null $period
+ * @property string|null $start_time
+ * @property string|null $end_time
  * @property string $location
  * @property string|null $remarks
  * @property RequestStatus $status
  * @property int|null $reviewed_by
  * @property Carbon|null $reviewed_at
+ * @property Carbon|null $endorsed_at
+ * @property string|null $endorsement_notes
  * @property string|null $review_notes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Employee $employee
  */
-#[Fillable(['employee_id', 'activity_name', 'reason', 'work_date', 'start_time', 'end_time', 'location', 'remarks'])]
+#[Fillable(['employee_id', 'activity_name', 'reason', 'work_date', 'start_time', 'end_time', 'period', 'location', 'remarks'])]
 class OutsideWorkRecord extends Model
 {
     /** @use HasFactory<OutsideWorkRecordFactory> */
@@ -44,8 +48,19 @@ class OutsideWorkRecord extends Model
         return [
             'work_date' => 'date',
             'status' => RequestStatus::class,
+            'period' => OfficialBusinessPeriod::class,
             'reviewed_at' => 'datetime',
+            'endorsed_at' => 'datetime',
         ];
+    }
+
+    public function officialBusinessPeriod(): OfficialBusinessPeriod
+    {
+        return $this->period ?? match (true) {
+            $this->start_time !== null && substr($this->start_time, 0, 5) >= '12:00' => OfficialBusinessPeriod::Afternoon,
+            $this->end_time !== null && substr($this->end_time, 0, 5) <= '12:00' => OfficialBusinessPeriod::Morning,
+            default => OfficialBusinessPeriod::WholeDay,
+        };
     }
 
     /**
@@ -62,5 +77,11 @@ class OutsideWorkRecord extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function endorser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'endorsed_by');
     }
 }

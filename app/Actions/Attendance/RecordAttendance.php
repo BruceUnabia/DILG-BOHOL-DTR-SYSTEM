@@ -35,15 +35,19 @@ class RecordAttendance
         LocationReading $reading,
         ?Device $device = null,
         ?string $ipAddress = null,
+        ?string $verifiedFaceTemplate = null,
     ): AttendanceRecord {
-        return DB::transaction(function () use ($employee, $type, $ticket, $reading, $device, $ipAddress) {
+        return DB::transaction(function () use ($employee, $type, $ticket, $reading, $device, $ipAddress, $verifiedFaceTemplate) {
             $lockedEmployee = Employee::query()->whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            if ($verifiedFaceTemplate !== null && $lockedEmployee->face_template !== $verifiedFaceTemplate) {
+                throw ValidationException::withMessages(['face_capture' => 'Face enrollment changed. Please try again.']);
+            }
 
             $accessCode = AccessCode::query()->findOrFail($ticket->accessCodeId);
 
-            if ($accessCode->isRevoked()) {
+            if (! $accessCode->isActive() || ! $accessCode->workplace->is_active) {
                 throw ValidationException::withMessages([
-                    'code' => 'This access code was revoked. Please scan a current QR code.',
+                    'code' => 'This access code or workplace is no longer active. Please scan an active workplace QR code.',
                 ]);
             }
 
@@ -92,6 +96,7 @@ class RecordAttendance
 
             $record->forceFill([
                 'transaction_number' => AttendanceRecord::formatTransactionNumber($record->id),
+                'face_verified_at' => $verifiedFaceTemplate === null ? null : $serverTime,
             ])->save();
 
             return $record;

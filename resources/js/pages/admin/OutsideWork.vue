@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { reactive, ref, watch } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
@@ -10,7 +10,7 @@ import { index, review } from '@/routes/admin/outside-work';
 import type { Paginated, RequestStatus } from '@/types/dtr';
 
 defineOptions({
-    layout: { breadcrumbs: [{ title: 'Outside Work', href: index() }] },
+    layout: { breadcrumbs: [{ title: 'Official Business', href: index() }] },
 });
 
 type OutsideWorkRow = {
@@ -19,8 +19,10 @@ type OutsideWorkRow = {
     activity_name: string;
     reason: string;
     work_date: string;
-    start_time: string;
-    end_time: string;
+    period: string;
+    endorser: string | null;
+    endorsed_at: string | null;
+    endorsement_notes: string | null;
     location: string;
     remarks: string | null;
     status: RequestStatus;
@@ -51,6 +53,7 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
         { preserveScroll: true },
     );
 }
+const auth = usePage().props.auth;
 </script>
 
 <template>
@@ -60,7 +63,7 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold tracking-tight">
-                    Outside Work (OW) submissions
+                    Official Business (OW) submissions
                 </h1>
                 <p class="text-sm text-muted-foreground">
                     Official work done away from the workplace.
@@ -73,6 +76,7 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
             >
                 <option value="">All</option>
                 <option value="pending">Pending</option>
+                <option value="endorsed">Awaiting HR</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
             </select>
@@ -105,7 +109,7 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
                 <dt class="text-muted-foreground">When</dt>
                 <dd>
                     {{ formatShortDate(record.work_date) }},
-                    {{ record.start_time }}–{{ record.end_time }}
+                    {{ record.period }}
                 </dd>
                 <dt class="text-muted-foreground">Location</dt>
                 <dd>{{ record.location }}</dd>
@@ -117,7 +121,17 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
                 </template>
                 <dt class="text-muted-foreground">Submitted</dt>
                 <dd>{{ formatDateTime(record.created_at) }}</dd>
-                <template v-if="record.status !== 'pending'">
+                <template v-if="record.endorser">
+                    <dt class="text-muted-foreground">Endorsed by</dt>
+                    <dd>
+                        {{ record.endorser }} ·
+                        {{ formatDateTime(record.endorsed_at) }}
+                        <span v-if="record.endorsement_notes">
+                            · {{ record.endorsement_notes }}</span
+                        >
+                    </dd>
+                </template>
+                <template v-if="record.reviewer">
                     <dt class="text-muted-foreground">Reviewed by</dt>
                     <dd>
                         {{ record.reviewer }}
@@ -128,7 +142,10 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
                 </template>
             </dl>
             <div
-                v-if="record.status === 'pending'"
+                v-if="
+                    (auth.isOfficeAdmin && record.status === 'pending') ||
+                    (auth.isHumanResources && record.status === 'endorsed')
+                "
                 class="mt-3 flex flex-wrap gap-2"
             >
                 <Input
@@ -140,7 +157,7 @@ function decide(record: OutsideWorkRow, decision: 'approve' | 'reject'): void {
                     size="sm"
                     class="bg-emerald-600 text-white hover:bg-emerald-700"
                     @click="decide(record, 'approve')"
-                    >Approve</Button
+                    >{{ auth.isOfficeAdmin ? 'Endorse' : 'Approve' }}</Button
                 >
                 <Button
                     size="sm"

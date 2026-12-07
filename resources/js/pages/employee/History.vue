@@ -1,19 +1,16 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
-import UploadStatusBadge from '@/components/dtr/UploadStatusBadge.vue';
-import { formatDateTime, formatMeters } from '@/lib/dtr';
+import { formatDateTime } from '@/lib/dtr';
 import { index as corrections } from '@/routes/corrections';
-import type { AttendanceRecord, ResourcePage } from '@/types/dtr';
+import type { AttendanceSummary, ResourcePage } from '@/types/dtr';
 
-defineProps<{ records: ResourcePage<AttendanceRecord> }>();
+defineProps<{ records: ResourcePage<AttendanceSummary> }>();
 </script>
 
 <template>
-    <Head title="Attendance history" />
-
     <div class="space-y-4">
+        <Head title="Attendance history" />
         <div>
             <h1 class="text-lg font-semibold">Attendance history</h1>
             <p class="text-sm text-muted-foreground">
@@ -61,26 +58,16 @@ defineProps<{ records: ResourcePage<AttendanceRecord> }>();
                             Added by approved correction
                         </p>
                         <p v-if="record.voided_at" class="text-xs text-red-600">
-                            Voided: {{ record.void_reason }}
+                            Voided
                         </p>
                     </div>
-                    <GeofenceBadge
-                        :status="record.geofence_status"
-                        :simulated="record.is_simulated"
-                    />
                 </div>
-                <div
-                    class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+                <p
+                    v-if="record.workplace"
+                    class="mt-2 text-xs text-muted-foreground"
                 >
-                    <span>
-                        {{ record.workplace?.name }} ·
-                        {{ formatMeters(record.distance_meters) }} away
-                    </span>
-                    <UploadStatusBadge
-                        v-if="record.type === 'time_out'"
-                        :status="record.photo?.upload_status"
-                    />
-                </div>
+                    {{ record.workplace.name }}
+                </p>
                 <Link
                     v-if="!record.voided_at"
                     :href="corrections({ query: { record: record.id } })"

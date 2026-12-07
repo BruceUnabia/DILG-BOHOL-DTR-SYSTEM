@@ -7,7 +7,7 @@ export type UploadStatus =
     | 'uploaded'
     | 'failed';
 export type ReviewStatus = 'pending_review' | 'verified' | 'flagged';
-export type RequestStatus = 'pending' | 'approved' | 'rejected';
+export type RequestStatus = 'pending' | 'endorsed' | 'approved' | 'rejected';
 
 export type AttendancePhoto = {
     id: number;
@@ -35,7 +35,7 @@ export type AttendancePhoto = {
     review_notes: string | null;
 };
 
-export type AttendanceRecord = {
+export type AttendanceSummary = {
     id: number;
     transaction_number: string;
     type: AttendanceTypeValue;
@@ -44,6 +44,14 @@ export type AttendanceRecord = {
     recorded_at: string;
     effective_at: string;
     is_adjusted: boolean;
+    voided_at: string | null;
+    workplace?: { id: number; name: string };
+    employee?: { id: number; employee_code: string; full_name: string };
+    has_time_out?: boolean;
+};
+
+export type AttendanceRecord = AttendanceSummary & {
+    face_verified_at: string | null;
     latitude: number | null;
     longitude: number | null;
     gps_accuracy_meters: number | null;
@@ -53,12 +61,8 @@ export type AttendanceRecord = {
     location_source: LocationSource;
     is_simulated: boolean;
     location_error: string | null;
-    voided_at: string | null;
     void_reason: string | null;
-    workplace?: { id: number; name: string };
-    employee?: { id: number; employee_code: string; full_name: string };
     photo?: AttendancePhoto | null;
-    has_time_out?: boolean;
 };
 
 export type CorrectionRequest = {
@@ -69,12 +73,15 @@ export type CorrectionRequest = {
     proposed_time: string | null;
     proposed_end_time: string | null;
     proposed_details: string | null;
-    original_values: Record<string, unknown> | null;
+    original_values?: Record<string, unknown> | null;
     status: RequestStatus;
-    review_notes: string | null;
-    reviewed_at: string | null;
+    review_notes?: string | null;
+    reviewed_at?: string | null;
+    endorser?: string | null;
+    endorsed_at?: string | null;
+    endorsement_notes?: string | null;
     created_at: string | null;
-    attendance_record?: AttendanceRecord | null;
+    attendance_record?: (AttendanceSummary & Partial<AttendanceRecord>) | null;
     resulting_attendance_record_id: number | null;
     employee?: { id: number; employee_code: string; full_name: string };
     reviewer?: string | null;

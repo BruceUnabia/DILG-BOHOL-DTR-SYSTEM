@@ -11,6 +11,7 @@ use App\Http\Resources\AttendanceRecordResource;
 use App\Models\Employee;
 use App\Services\Attendance\AccessCodeService;
 use App\Services\Attendance\AttendanceTicket;
+use App\Services\Attendance\FaceVerification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -39,13 +40,14 @@ class AttendanceController extends Controller
                 'name' => $redemption->accessCode->workplace->name,
             ],
             'expires_at' => $ticket->expiresAt->toIso8601String(),
+            'face_turn' => config()->boolean('dtr.face_verification.required') ? $ticket->faceTurn : null,
         ]);
     }
 
     /**
      * Record a time-in or time-out. Requires a ticket from a successful scan in this session.
      */
-    public function store(StoreAttendanceRequest $request, RecordAttendance $recordAttendance, ResolveDevice $resolveDevice): JsonResponse
+    public function store(StoreAttendanceRequest $request, RecordAttendance $recordAttendance, ResolveDevice $resolveDevice, FaceVerification $faces): JsonResponse
     {
         $employee = $this->employee($request);
         $ticket = AttendanceTicket::current($request->session(), $employee);
@@ -56,6 +58,12 @@ class AttendanceController extends Controller
             ]);
         }
 
+        $faceTemplate = null;
+        if (config()->boolean('dtr.face_verification.required')) {
+            $faceTemplate = $employee->face_template;
+            $faces->verify($faceTemplate, $request->file('face_capture'), $request->file('face_followup'), $ticket->faceTurn);
+        }
+
         $record = $recordAttendance->handle(
             $employee,
             $request->attendanceType(),
@@ -63,6 +71,7 @@ class AttendanceController extends Controller
             $request->locationReading(),
             $resolveDevice->handle($employee, $request->input('device_id'), $request),
             $request->ip(),
+            $faceTemplate,
         );
 
         AttendanceTicket::consume($request->session());
@@ -82,7 +91,7 @@ class AttendanceController extends Controller
         return Inertia::render('employee/History', [
             'records' => AttendanceRecordResource::collection(
                 $employee->attendanceRecords()
-                    ->with(['workplace', 'photo'])
+                    ->with('workplace')
                     ->latest('recorded_at')
                     ->latest('id')
                     ->paginate(20),

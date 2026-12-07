@@ -22,7 +22,8 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        User::factory()->admin()->create([
+        User::factory()->create([
+            'role' => UserRole::HumanResources,
             'name' => 'DTR Administrator',
             'email' => 'admin@example.com',
             'password' => Hash::make('password'),

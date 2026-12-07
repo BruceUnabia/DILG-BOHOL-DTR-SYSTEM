@@ -23,7 +23,7 @@ class DashboardController extends Controller
     public function __invoke(Request $request): Response|RedirectResponse
     {
         if (Gate::allows('admin')) {
-            return to_route('admin.dashboard');
+            return to_route($request->user()?->isOfficeAdmin() ? 'admin.outside-work.index' : 'admin.dashboard');
         }
 
         $employee = $request->user()?->employee;
@@ -45,14 +45,14 @@ class DashboardController extends Controller
 
         $today = $employee->attendanceRecords()
             ->notVoided()
-            ->with(['workplace', 'photo'])
+            ->with('workplace')
             ->whereDate('recorded_at', today())
             ->orderBy('recorded_at')
             ->orderBy('id')
             ->get();
 
         $recent = $employee->attendanceRecords()
-            ->with(['workplace', 'photo'])
+            ->with('workplace')
             ->latest('recorded_at')
             ->latest('id')
             ->limit(8)
@@ -62,12 +62,12 @@ class DashboardController extends Controller
             ->notVoided()
             ->with('workplace')
             ->where('type', AttendanceType::TimeOut)
+            ->whereNull('face_verified_at')
             ->where('recorded_at', '>=', now()->subDay())
             ->whereDoesntHave('photo')
             ->latest('recorded_at')
             ->first();
 
-        $simulatorEnabled = config()->boolean('dtr.location_simulator_enabled');
         $scannedCode = $request->query('c');
 
         return [
@@ -83,16 +83,12 @@ class DashboardController extends Controller
             'recent' => AttendanceRecordResource::collection($recent)->resolve($request),
             'awaitingPhoto' => $awaitingPhoto ? AttendanceRecordResource::make($awaitingPhoto)->resolve($request) : null,
             'pendingRequests' => [
-                'corrections' => $employee->correctionRequests()->where('status', RequestStatus::Pending)->count(),
-                'outsideWork' => $employee->outsideWorkRecords()->where('status', RequestStatus::Pending)->count(),
+                'corrections' => $employee->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed])->count(),
+                'outsideWork' => $employee->outsideWorkRecords()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed])->count(),
             ],
             'scannedCode' => is_string($scannedCode) ? $scannedCode : null,
-            'simulator' => $simulatorEnabled ? [
-                'latitude' => $employee->defaultWorkplace?->latitude,
-                'longitude' => $employee->defaultWorkplace?->longitude,
-                'radius' => $employee->defaultWorkplace?->geofence_radius_meters,
-            ] : null,
             'serverTime' => now()->toIso8601String(),
+            'faceVerificationRequired' => config()->boolean('dtr.face_verification.required'),
         ];
     }
 }

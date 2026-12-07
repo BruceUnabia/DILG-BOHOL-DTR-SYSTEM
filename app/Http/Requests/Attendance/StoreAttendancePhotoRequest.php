@@ -60,6 +60,8 @@ class StoreAttendancePhotoRequest extends FormRequest
                     $validator->errors()->add('photo', 'Verification photos are taken after a time-out.');
                 } elseif ($record->isVoided()) {
                     $validator->errors()->add('photo', 'This attendance record has been voided.');
+                } elseif ($record->face_verified_at !== null) {
+                    $validator->errors()->add('photo', 'This time-out was verified during capture.');
                 } elseif ($record->photo()->exists()) {
                     $validator->errors()->add('photo', 'A verification photo was already submitted for this time-out.');
                 }

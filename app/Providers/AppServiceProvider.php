@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Enums\UserRole;
 use App\Models\User;
 use App\Services\GoogleDrive\DriveApi;
 use App\Services\GoogleDrive\GoogleDriveApi;
@@ -31,14 +32,18 @@ class AppServiceProvider extends ServiceProvider
         $this->configureAuthorization();
     }
 
-    /**
-     * Define the two DTR roles. Every route group is protected by one of these gates.
-     */
     protected function configureAuthorization(): void
     {
-        Gate::define('admin', fn (User $user): bool => $user->is_active && $user->isAdmin());
+        Gate::define('admin', fn (User $user): bool => $user->is_active && $user->isAdmin()
+            && (! $user->isOfficeAdmin() || $user->workplace_id !== null));
+        Gate::define('hr', fn (User $user): bool => $user->is_active && $user->isHumanResources());
+        Gate::define('monitor-attendance', fn (User $user): bool => $user->is_active
+            && in_array($user->role, [UserRole::HumanResources, UserRole::ProvincialDirector], true));
+        Gate::define('office-operations', fn (User $user): bool => $user->is_active
+            && ($user->isHumanResources() || ($user->isOfficeAdmin() && $user->workplace_id !== null)));
 
         Gate::define('employee', fn (User $user): bool => $user->is_active
+            && $user->role === UserRole::Employee
             && $user->employee !== null
             && $user->employee->is_active);
     }

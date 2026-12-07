@@ -21,11 +21,11 @@ const props = defineProps<{
         expires_at: string;
         revoked_at: string | null;
         status: 'active' | 'expired' | 'revoked';
-        use_count: number;
+        use_count?: number;
     };
     qrSvg: string | null;
     qrPayload: string | null;
-    uses: {
+    uses?: {
         id: number;
         employee: string | null;
         result: string;
@@ -120,8 +120,10 @@ function revokeCode(): void {
                         <dt class="text-muted-foreground">Revoked</dt>
                         <dd>{{ formatDateTime(accessCode.revoked_at) }}</dd>
                     </template>
-                    <dt class="text-muted-foreground">Accepted scans</dt>
-                    <dd>{{ accessCode.use_count }}</dd>
+                    <template v-if="uses">
+                        <dt class="text-muted-foreground">Accepted scans</dt>
+                        <dd>{{ accessCode.use_count }}</dd>
+                    </template>
                     <dt class="text-muted-foreground">Created by</dt>
                     <dd>{{ accessCode.created_by ?? '—' }}</dd>
                     <template v-if="qrPayload">
@@ -150,7 +152,7 @@ function revokeCode(): void {
             </section>
         </div>
 
-        <section class="overflow-hidden rounded-xl border bg-card">
+        <section v-if="uses" class="overflow-hidden rounded-xl border bg-card">
             <h2 class="border-b px-4 py-2.5 text-sm font-semibold">
                 Usage history (last 100 attempts)
             </h2>

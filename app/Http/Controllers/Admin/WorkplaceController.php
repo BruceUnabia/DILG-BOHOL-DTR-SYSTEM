@@ -6,20 +6,59 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\WorkplaceRequest;
 use App\Models\AuditLog;
 use App\Models\Workplace;
+use App\Services\Attendance\AccessCodeService;
+use BaconQrCode\Renderer\GDLibRenderer;
+use BaconQrCode\Writer;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class WorkplaceController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $user = $request->user();
+
         return Inertia::render('admin/workplaces/Index', [
             'workplaces' => Workplace::query()
-                ->withCount('attendanceRecords')
+                ->when($user->isOfficeAdmin(),
+                    fn (Builder $query) => $query->whereKey($user->workplace_id)->select(['id', 'name', 'address', 'is_active']),
+                    fn (Builder $query) => $query->withCount('attendanceRecords'))
                 ->orderBy('name')
                 ->get(),
         ]);
+    }
+
+    public function downloadQr(Request $request, Workplace $workplace, string $format, AccessCodeService $codes): HttpResponse
+    {
+        abort_unless($request->user()->canAccessWorkplace($workplace->id), 404);
+        $url = $codes->permanent($workplace, $request->user())->qrPayload();
+        $filename = 'workplace-'.$workplace->id.'-qr.'.$format;
+
+        if ($format === 'png') {
+            return response((new Writer(new GDLibRenderer(720, 4)))->writeString($url), 200, [
+                'Content-Type' => 'image/png',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+                'Cache-Control' => 'private, no-store',
+            ]);
+        }
+
+        return response()->streamDownload(function () use ($workplace, $url) {
+            $output = fopen('php://output', 'w');
+            if ($output === false) {
+                throw new RuntimeException('Could not open the workplace QR CSV stream.');
+            }
+            fwrite($output, "\xEF\xBB\xBF");
+            fputcsv($output, ['Workplace', 'Scan URL'], escape: '');
+            $name = preg_match('/^[\s\p{Z}]*[=+\-@]|^[\t\r\n]/u', $workplace->name) ? "'".$workplace->name : $workplace->name;
+            fputcsv($output, [$name, $url], escape: '');
+            fclose($output);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
     public function create(): Response
@@ -33,9 +72,14 @@ class WorkplaceController extends Controller
         ]);
     }
 
-    public function store(WorkplaceRequest $request): RedirectResponse
+    public function store(WorkplaceRequest $request, AccessCodeService $codes): RedirectResponse
     {
-        $workplace = Workplace::create($request->validated());
+        $workplace = DB::transaction(function () use ($request, $codes) {
+            $workplace = Workplace::create($request->validated());
+            $codes->permanent($workplace, $request->user());
+
+            return $workplace;
+        });
 
         AuditLog::record('workplace.created', $workplace, null, $workplace->only(['name', 'latitude', 'longitude', 'geofence_radius_meters']));
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Workplace created.')]);

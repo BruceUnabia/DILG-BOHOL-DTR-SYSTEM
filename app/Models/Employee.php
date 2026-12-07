@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\AttendanceType;
 use Database\Factories\EmployeeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property-read Workplace|null $defaultWorkplace
  */
 #[Fillable(['user_id', 'employee_code', 'full_name', 'position', 'department', 'default_workplace_id', 'is_active'])]
+#[Hidden(['face_template'])]
 class Employee extends Model
 {
     /** @use HasFactory<EmployeeFactory> */
@@ -40,6 +42,7 @@ class Employee extends Model
     {
         return [
             'is_active' => 'boolean',
+            'face_template' => 'encrypted',
         ];
     }
 

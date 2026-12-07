@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\CorrectionRequest;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 
 /**
  * @mixin CorrectionRequest
@@ -18,6 +19,9 @@ class CorrectionRequestResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $user = $request->user();
+        $isStaff = $user?->can('admin') === true;
+
         return [
             'id' => $this->id,
             'type' => $this->type->value,
@@ -26,10 +30,18 @@ class CorrectionRequestResource extends JsonResource
             'proposed_time' => $this->proposed_time?->toIso8601String(),
             'proposed_end_time' => $this->proposed_end_time?->toIso8601String(),
             'proposed_details' => $this->proposed_details,
-            'original_values' => $this->original_values,
+            'original_values' => $this->when($isStaff, fn () => $user?->can('monitor-attendance') || $this->original_values === null
+                ? $this->original_values
+                : Arr::only($this->original_values, ['transaction_number', 'type', 'recorded_at', 'effective_at', 'voided_at'])),
             'status' => $this->status->value,
-            'review_notes' => $this->review_notes,
-            'reviewed_at' => $this->reviewed_at?->toIso8601String(),
+            ...($isStaff ? [
+                'review_notes' => $this->review_notes,
+                'reviewed_at' => $this->reviewed_at?->toIso8601String(),
+                'endorsed_at' => $this->endorsed_at?->toIso8601String(),
+                'endorsement_notes' => $this->endorsement_notes,
+                'endorser' => $this->whenLoaded('endorser', fn () => $this->endorser?->name),
+                'reviewer' => $this->whenLoaded('reviewer', fn () => $this->reviewer?->name),
+            ] : []),
             'created_at' => $this->created_at?->toIso8601String(),
             'attendance_record' => $this->whenLoaded('attendanceRecord', fn () => $this->attendanceRecord
                 ? AttendanceRecordResource::make($this->attendanceRecord)->resolve($request)
@@ -40,7 +52,6 @@ class CorrectionRequestResource extends JsonResource
                 'employee_code' => $this->employee->employee_code,
                 'full_name' => $this->employee->full_name,
             ]),
-            'reviewer' => $this->whenLoaded('reviewer', fn () => $this->reviewer?->name),
         ];
     }
 }

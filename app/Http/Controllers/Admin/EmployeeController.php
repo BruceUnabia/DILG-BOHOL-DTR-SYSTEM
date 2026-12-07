@@ -19,6 +19,15 @@ class EmployeeController extends Controller
     public function index(): Response
     {
         return Inertia::render('admin/employees/Index', [
+            'officeAccounts' => User::query()->whereIn('role', [UserRole::Admin, UserRole::ProvincialDirector])
+                ->with('workplace:id,name')->orderBy('name')->get()
+                ->map(fn (User $user) => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role->label(),
+                    'workplace' => $user->workplace?->name,
+                ]),
             'employees' => Employee::query()
                 ->with(['user:id,email', 'defaultWorkplace:id,name'])
                 ->withCount('attendanceRecords')
@@ -48,25 +57,33 @@ class EmployeeController extends Controller
 
     public function store(EmployeeRequest $request): RedirectResponse
     {
-        $employee = DB::transaction(function () use ($request) {
+        $role = UserRole::from($request->validated('role') ?? UserRole::Employee->value);
+        DB::transaction(function () use ($request, $role) {
             $user = User::create([
                 'name' => $request->string('full_name')->toString(),
                 'email' => $request->string('email')->toString(),
                 'password' => $request->string('password')->toString(),
-                'role' => UserRole::Employee,
+                'role' => $role,
+                'workplace_id' => $role === UserRole::Admin ? $request->integer('default_workplace_id') : null,
                 'is_active' => $request->boolean('is_active', true),
             ]);
             $user->forceFill(['email_verified_at' => now()])->save();
 
-            return Employee::create([
+            if ($role !== UserRole::Employee) {
+                AuditLog::record('user.created', $user, null, ['role' => $role->value, 'workplace_id' => $user->workplace_id]);
+
+                return;
+            }
+
+            $employee = Employee::create([
                 ...$request->safe()->only(['full_name', 'employee_code', 'position', 'department', 'default_workplace_id']),
                 'user_id' => $user->id,
                 'is_active' => $request->boolean('is_active', true),
             ]);
+            AuditLog::record('employee.created', $employee, null, $employee->only(['employee_code', 'full_name']));
         });
 
-        AuditLog::record('employee.created', $employee, null, $employee->only(['employee_code', 'full_name']));
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee created.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Account created.')]);
 
         return to_route('admin.employees.index');
     }
@@ -79,6 +96,7 @@ class EmployeeController extends Controller
             'employee' => [
                 ...$employee->only(['id', 'employee_code', 'full_name', 'position', 'department', 'default_workplace_id', 'is_active']),
                 'email' => $employee->user?->email,
+                'face_enrolled' => $employee->face_template !== null,
             ],
             'workplaces' => Workplace::query()->orderBy('name')->get(['id', 'name']),
         ]);

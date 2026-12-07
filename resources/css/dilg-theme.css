@@ -1,0 +1,114 @@
+:root.dilg-theme {
+    --background: #f5f7fb;
+    --foreground: #152744;
+    --card: #fff;
+    --card-foreground: #152744;
+    --popover: #fff;
+    --popover-foreground: #152744;
+    --primary: #163f79;
+    --primary-foreground: #fff;
+    --secondary: #eaf0f8;
+    --secondary-foreground: #183660;
+    --muted: #edf1f7;
+    --muted-foreground: #4c5e77;
+    --accent: #e6eef9;
+    --accent-foreground: #163f79;
+    --border: #d8e1ef;
+    --input: #c8d4e6;
+    --ring: #4275b9;
+    --sidebar: #f0f4fa;
+    --sidebar-foreground: #213858;
+    --sidebar-primary: #13366a;
+    --sidebar-primary-foreground: #fff;
+    --sidebar-accent: #e1eafa;
+    --sidebar-accent-foreground: #163f79;
+    --sidebar-border: #d6e0ee;
+    --sidebar-ring: #4275b9;
+    --dilg-navy: #102b53;
+    --dilg-blue: #245a9c;
+    --dilg-red: #c52d3e;
+    --dilg-gold: #f6c963;
+}
+
+:root.dilg-theme.dark {
+    --background: #101928;
+    --foreground: #edf3ff;
+    --card: #182438;
+    --card-foreground: #edf3ff;
+    --popover: #182438;
+    --popover-foreground: #edf3ff;
+    --primary: #a7caff;
+    --primary-foreground: #102744;
+    --secondary: #22344f;
+    --secondary-foreground: #e4eeff;
+    --muted: #1e2b40;
+    --muted-foreground: #adbed7;
+    --accent: #273b56;
+    --accent-foreground: #c1d9ff;
+    --border: #33445f;
+    --input: #415471;
+    --ring: #8cbaff;
+    --sidebar: #141f31;
+    --sidebar-foreground: #dce8fa;
+    --sidebar-primary: #a7caff;
+    --sidebar-primary-foreground: #102744;
+    --sidebar-accent: #273b56;
+    --sidebar-accent-foreground: #c1d9ff;
+    --sidebar-border: #33445f;
+    --sidebar-ring: #8cbaff;
+}
+
+.dilg-theme .dilg-masthead {
+    --foreground: #fff;
+    --muted-foreground: #dce7ff;
+    --accent: #3255b8;
+    --accent-foreground: #fff;
+
+    background: #203fa0;
+    color: var(--foreground);
+    box-shadow: inset 0 3px 0 var(--dilg-red);
+}
+
+.dilg-theme .dilg-employee-tab[aria-current='page'] {
+    box-shadow: inset 0 2px 0 var(--primary);
+}
+
+.dilg-theme .dilg-auth-form {
+    border: 1px solid var(--border);
+    border-radius: 0.9rem;
+    background: var(--card);
+    padding: clamp(1.25rem, 5vw, 2.25rem);
+}
+
+@media (min-width: 64rem) {
+    .dilg-theme .dilg-auth {
+        display: grid;
+        grid-template-columns: minmax(23rem, 1fr) minmax(20rem, 0.85fr);
+        align-items: center;
+        gap: clamp(3rem, 8vw, 8rem);
+    }
+
+    .dilg-theme .dilg-auth-form {
+        max-width: 27rem;
+    }
+}
+
+.dilg-brand-panel {
+    color: #fff;
+    background:
+        radial-gradient(ellipse at 90% 93%, #376db0 0%, transparent 51%),
+        linear-gradient(135deg, var(--dilg-navy), var(--dilg-blue));
+}
+
+.dilg-brand-panel::before {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+        135deg,
+        transparent 0 29px,
+        #ffffff12 29px 30px
+    );
+    mask-image: linear-gradient(130deg, transparent 35%, #000);
+    content: '';
+    pointer-events: none;
+}

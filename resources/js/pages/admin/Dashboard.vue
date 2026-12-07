@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import { AlertTriangle } from '@lucide/vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import StatTile from '@/components/dtr/StatTile.vue';
@@ -41,6 +41,8 @@ defineProps<{
 }>();
 
 const today = todayDate();
+const auth = usePage().props.auth;
+const requestStatus = auth.isHumanResources ? 'endorsed' : 'pending';
 const todayQuery = { date_from: today, date_to: today };
 </script>
 
@@ -58,7 +60,7 @@ const todayQuery = { date_from: today, date_to: today };
         </div>
 
         <Link
-            v-if="!driveConnected"
+            v-if="auth.isHumanResources && !driveConnected"
             :href="googleDrive()"
             class="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
         >
@@ -78,7 +80,7 @@ const todayQuery = { date_from: today, date_to: today };
                     <StatTile
                         label="Total employees"
                         :value="stats.totalEmployees"
-                        :href="employees()"
+                        :href="auth.isHumanResources ? employees() : undefined"
                     />
                     <StatTile
                         label="Time-ins"
@@ -140,7 +142,10 @@ const todayQuery = { date_from: today, date_to: today };
                 </div>
             </section>
 
-            <section class="overflow-hidden rounded-xl border bg-card">
+            <section
+                v-if="auth.isHumanResources"
+                class="overflow-hidden rounded-xl border bg-card"
+            >
                 <h2 class="border-b px-4 py-2.5 text-sm font-semibold">
                     Google Drive uploads
                 </h2>
@@ -179,13 +184,17 @@ const todayQuery = { date_from: today, date_to: today };
                         label="Corrections"
                         :value="stats.pendingCorrections"
                         tone="yellow"
-                        :href="corrections({ query: { status: 'pending' } })"
+                        :href="
+                            corrections({ query: { status: requestStatus } })
+                        "
                     />
                     <StatTile
-                        label="Outside work"
+                        label="Official Business"
                         :value="stats.pendingOutsideWork"
                         tone="yellow"
-                        :href="outsideWork({ query: { status: 'pending' } })"
+                        :href="
+                            outsideWork({ query: { status: requestStatus } })
+                        "
                     />
                 </div>
             </section>

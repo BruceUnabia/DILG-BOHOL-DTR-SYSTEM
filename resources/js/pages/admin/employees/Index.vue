@@ -11,6 +11,13 @@ defineOptions({
 });
 
 defineProps<{
+    officeAccounts: {
+        id: number;
+        name: string;
+        email: string;
+        role: string;
+        workplace: string | null;
+    }[];
     employees: {
         id: number;
         employee_code: string;
@@ -26,22 +33,42 @@ defineProps<{
 </script>
 
 <template>
-    <Head title="Employees" />
+    <Head title="Accounts" />
 
     <div class="flex flex-col gap-4 p-4 md:p-6">
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
-                <h1 class="text-xl font-semibold tracking-tight">Employees</h1>
-                <p class="text-sm text-muted-foreground">
-                    Employee accounts are created here; self-registration is
-                    disabled.
-                </p>
+                <h1 class="text-xl font-semibold tracking-tight">Accounts</h1>
             </div>
             <Button as-child
-                ><Link :href="create()"><UserPlus /> New employee</Link></Button
+                ><Link :href="create()"><UserPlus /> New account</Link></Button
             >
         </div>
 
+        <section
+            v-if="officeAccounts.length"
+            class="rounded-xl border bg-card p-4"
+        >
+            <h2 class="mb-2 font-semibold">
+                Office Admins and Provincial Directors
+            </h2>
+            <ul class="divide-y text-sm">
+                <li
+                    v-for="account in officeAccounts"
+                    :key="account.id"
+                    class="flex flex-wrap gap-x-3 py-2"
+                >
+                    <span class="font-medium">{{ account.name }}</span>
+                    <span>{{ account.role }}</span>
+                    <span v-if="account.workplace">{{
+                        account.workplace
+                    }}</span>
+                    <span class="text-muted-foreground">{{
+                        account.email
+                    }}</span>
+                </li>
+            </ul>
+        </section>
         <div class="overflow-x-auto rounded-xl border bg-card">
             <table class="w-full text-sm">
                 <thead

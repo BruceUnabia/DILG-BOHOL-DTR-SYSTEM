@@ -37,6 +37,20 @@ class AccessCodeService
         ]);
     }
 
+    public function permanent(Workplace $workplace, User $creator): AccessCode
+    {
+        return AccessCode::query()->firstOrCreate(
+            ['permanent_workplace_id' => $workplace->id],
+            [
+                'workplace_id' => $workplace->id,
+                'token' => $this->uniqueValue('token', fn () => Str::random(48)),
+                'code' => $this->uniqueValue('code', fn () => $this->randomShortCode()),
+                'label' => 'Permanent workplace QR',
+                'created_by' => $creator->id,
+            ],
+        );
+    }
+
     /**
      * Validate a scanned QR payload or typed code and log the attempt.
      *

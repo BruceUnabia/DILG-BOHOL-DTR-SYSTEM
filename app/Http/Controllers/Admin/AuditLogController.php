@@ -3,16 +3,25 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
+use App\Models\CorrectionRequest;
+use App\Models\OutsideWorkRecord;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class AuditLogController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        abort_if($request->user()->isOfficeAdmin(), 403);
+
         return Inertia::render('admin/AuditLogs', [
             'logs' => AuditLog::query()
+                ->when(! $request->user()->isHumanResources(), fn ($query) => $query->whereIn('auditable_type', [
+                    AttendanceRecord::class, CorrectionRequest::class, OutsideWorkRecord::class,
+                ]))
                 ->with('user:id,name')
                 ->latest('id')
                 ->paginate(50)
