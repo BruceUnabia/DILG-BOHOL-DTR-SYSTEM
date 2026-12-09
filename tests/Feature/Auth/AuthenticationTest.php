@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 
@@ -20,6 +22,33 @@ test('users can authenticate using the login screen', function () {
 
     $this->assertAuthenticated();
     $response->assertRedirect(route('dashboard', absolute: false));
+});
+
+test('the default local seed provides one short demo login per role', function () {
+    $this->app->detectEnvironment(fn () => 'local');
+    $this->withoutMiddleware(PreventRequestForgery::class);
+    $this->seed(DatabaseSeeder::class);
+
+    expect(User::query()->where('is_active', true)->count())->toBe(4);
+
+    foreach (['PDDemo' => 'pd', 'HRDemo' => 'hr', 'AdminDemo' => 'admin', 'UserDemo' => 'employee'] as $login => $role) {
+        $this->post(route('login.store'), ['email' => $login, 'password' => 'password'])
+            ->assertRedirect(route('dashboard', absolute: false));
+
+        $user = User::query()->where('name', $login)->sole();
+        $this->assertAuthenticatedAs($user);
+        expect($user->role->value)->toBe($role);
+        $this->post(route('logout'))->assertRedirect(route('home'));
+    }
+});
+
+test('demo aliases do not resolve outside the local environment', function () {
+    User::factory()->create(['email' => 'pd@dilg-demo.test']);
+
+    $this->post(route('login.store'), ['email' => 'PDDemo', 'password' => 'password'])
+        ->assertSessionHasErrors('email');
+
+    $this->assertGuest();
 });
 
 test('users with two factor enabled are redirected to two factor challenge', function () {

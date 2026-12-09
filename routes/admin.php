@@ -24,9 +24,12 @@ Route::middleware(['auth', 'verified', 'can:admin'])->prefix('admin')->name('adm
     });
 
     Route::get('workplaces', [WorkplaceController::class, 'index'])->middleware('can:office-operations')->name('workplaces.index');
+    Route::get('workplaces/{workplace}/qr/preview', [WorkplaceController::class, 'previewQr'])
+        ->middleware('can:office-operations')->name('workplaces.qr-preview');
     Route::get('workplaces/{workplace}/qr/{format}', [WorkplaceController::class, 'downloadQr'])
         ->whereIn('format', ['csv', 'png'])->middleware('can:office-operations')->name('workplaces.qr');
     Route::resource('workplaces', WorkplaceController::class)->only(['create', 'store', 'edit', 'update'])->middleware('can:hr');
+    Route::get('workplaces/{workplace}', [WorkplaceController::class, 'show'])->middleware('can:office-operations')->name('workplaces.show');
     Route::resource('employees', EmployeeController::class)->except(['show', 'destroy'])->middleware('can:hr');
     Route::post('employees/{employee}/face-enrollment', [FaceEnrollmentController::class, 'store'])
         ->middleware(['can:hr', 'throttle:10,1'])->name('employees.face-enrollment.store');

@@ -21,6 +21,8 @@ use App\Services\Geofence\LocationReading;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class DtrDemoSeeder extends Seeder
@@ -37,14 +39,15 @@ class DtrDemoSeeder extends Seeder
         DB::transaction(function () use ($codes, $geofence, $today, $start) {
             $provincial = $this->workplace('Demo Provincial Office', 'Simulated site in Tagbilaran City', 9.6516, 123.8675);
             $field = $this->workplace('Demo Field Office', 'Simulated site in Tubigon', 9.9535, 123.9610);
-            $hr = $this->account('hr', 'Demo HR Officer', UserRole::HumanResources);
-            $this->account('pd', 'Demo Provincial Director', UserRole::ProvincialDirector);
-            $admin = $this->account('admin', 'Demo Provincial Office Admin', UserRole::Admin, $provincial);
-            $this->account('field-admin', 'Demo Field Office Admin', UserRole::Admin, $field);
+            $hr = $this->account('HRDemo', UserRole::HumanResources);
+            $this->account('PDDemo', UserRole::ProvincialDirector);
+            $admin = $this->account('AdminDemo', UserRole::Admin, $provincial);
+            $employee = $this->account('UserDemo', UserRole::Employee);
+            $this->retirePreviousLogins();
 
-            $ana = $this->employee('DEMO-001', 'employee', 'Ana Reyes (Demo)', 'Administrative Assistant', $provincial);
-            $marco = $this->employee('DEMO-002', 'employee-2', 'Marco Lim (Demo)', 'Records Officer', $provincial);
-            $lia = $this->employee('DEMO-003', 'field-employee', 'Lia Torres (Demo)', 'Field Officer', $field);
+            $ana = $this->employee('DEMO-001', 'Ana Reyes (Demo)', 'Administrative Assistant', $provincial, $employee);
+            $marco = $this->employee('DEMO-002', 'Marco Lim (Demo)', 'Records Officer', $provincial);
+            $lia = $this->employee('DEMO-003', 'Lia Torres (Demo)', 'Field Officer', $field);
 
             foreach ([$provincial, $field] as $workplace) {
                 $codes->permanent($workplace, $hr);
@@ -109,23 +112,53 @@ class DtrDemoSeeder extends Seeder
         ]);
     }
 
-    private function account(string $login, string $name, UserRole $role, ?Workplace $workplace = null): User
+    private function account(string $login, UserRole $role, ?Workplace $workplace = null): User
     {
-        return User::query()->firstOrCreate(['email' => $login.'@dilg-demo.test'], [
-            'name' => $name,
+        $email = config()->string('dtr.demo_logins.'.strtolower($login));
+        $user = User::query()->firstOrNew(['email' => $email]);
+        $user->forceFill([
+            'name' => $login,
             'role' => $role,
-            'password' => 'DtrDemo!2026',
             'workplace_id' => $workplace?->id,
-            'email_verified_at' => now(),
+            'email_verified_at' => $user->email_verified_at ?? now(),
+            'is_active' => true,
         ]);
+
+        if (! $user->exists || ! Hash::check('password', $user->password)) {
+            $user->forceFill(['password' => 'password', 'remember_token' => null]);
+        }
+
+        $user->save();
+
+        return $user;
     }
 
-    private function employee(string $code, string $login, string $name, string $position, Workplace $workplace): Employee
+    private function retirePreviousLogins(): void
     {
-        $user = $this->account($login, $name, UserRole::Employee);
+        $originalAccounts = [
+            'admin@example.com' => 'DTR Administrator',
+            'employee1@example.com' => 'Juan Dela Cruz',
+            'employee2@example.com' => 'Maria Santos',
+            'employee3@example.com' => 'Jose Reyes',
+        ];
 
+        $originalUsers = User::query()->whereIn('email', array_keys($originalAccounts))->where('is_active', true)->get()
+            ->filter(fn (User $user) => $user->name === $originalAccounts[$user->email] && Hash::check('password', $user->password));
+
+        $previousUsers = User::query()
+            ->whereIn('email', ['field-admin@dilg-demo.test', 'employee-2@dilg-demo.test', 'field-employee@dilg-demo.test'])
+            ->where('is_active', true)
+            ->get();
+
+        foreach ($previousUsers->concat($originalUsers) as $user) {
+            $user->forceFill(['is_active' => false, 'password' => Str::random(64), 'remember_token' => null])->save();
+        }
+    }
+
+    private function employee(string $code, string $name, string $position, Workplace $workplace, ?User $user = null): Employee
+    {
         return Employee::query()->firstOrCreate(['employee_code' => $code], [
-            'user_id' => $user->id,
+            'user_id' => $user?->id,
             'full_name' => $name,
             'position' => $position,
             'default_workplace_id' => $workplace->id,

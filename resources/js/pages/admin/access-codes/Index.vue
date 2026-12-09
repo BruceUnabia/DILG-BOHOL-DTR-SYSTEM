@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form, Head, Link, router, usePage } from '@inertiajs/vue3';
-import { QrCode } from '@lucide/vue';
+import { KeyRound } from '@lucide/vue';
 import type { BadgeTone } from '@/components/dtr/StatusBadge.vue';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import InputError from '@/components/InputError.vue';
@@ -32,6 +32,7 @@ defineProps<{
     accessCodes: AccessCodeRow[];
     workplaces: { id: number; name: string }[];
     defaultHours: number;
+    selectedWorkplaceId: number | null;
 }>();
 
 const statusTones: Record<AccessCodeRow['status'], BadgeTone> = {
@@ -53,16 +54,15 @@ const showUsage = usePage().props.auth.isHumanResources;
 </script>
 
 <template>
-    <Head title="Access codes" />
-
     <div class="flex flex-col gap-6 p-4 md:p-6">
+        <Head title="Temporary access codes" />
         <div>
             <h1 class="text-xl font-semibold tracking-tight">
-                QR & temporary access codes
+                Temporary access codes
             </h1>
             <p class="text-sm text-muted-foreground">
-                Each code is checked on the server when scanned. Expired or
-                revoked codes are refused, even from a screenshot.
+                Give employees a code to enter when they cannot scan the
+                permanent workplace QR.
             </p>
         </div>
 
@@ -76,6 +76,13 @@ const showUsage = usePage().props.auth.isHumanResources;
                 <select
                     id="workplace_id"
                     name="workplace_id"
+                    :value="
+                        workplaces.some(
+                            (workplace) => workplace.id === selectedWorkplaceId,
+                        )
+                            ? selectedWorkplaceId
+                            : workplaces[0]?.id
+                    "
                     required
                     class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
                 >
@@ -116,7 +123,7 @@ const showUsage = usePage().props.auth.isHumanResources;
             <Button
                 type="submit"
                 :disabled="processing || workplaces.length === 0"
-                ><QrCode /> Generate code</Button
+                ><KeyRound /> Generate code</Button
             >
         </Form>
 
@@ -197,9 +204,7 @@ const showUsage = usePage().props.auth.isHumanResources;
                         <td class="px-3 py-2">{{ code.created_by ?? '—' }}</td>
                         <td class="px-3 py-2 text-right whitespace-nowrap">
                             <Button variant="ghost" size="sm" as-child
-                                ><Link :href="show(code.id)"
-                                    >QR & history</Link
-                                ></Button
+                                ><Link :href="show(code.id)">View</Link></Button
                             >
                             <Button
                                 v-if="code.status === 'active'"

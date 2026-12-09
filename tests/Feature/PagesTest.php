@@ -138,7 +138,7 @@ test('office admins manage scoped QR codes without monitoring metadata', functio
     $this->get(route('admin.access-codes.index'))
         ->assertInertia(fn (Assert $page) => $page->missing('accessCodes.0.use_count')->missing('accessCodes.0.last_used_at'));
     $this->get(route('admin.access-codes.show', $code))
-        ->assertInertia(fn (Assert $page) => $page->has('qrPayload')->missing('uses')->missing('accessCode.use_count'));
+        ->assertInertia(fn (Assert $page) => $page->where('accessCode.code', $code->code)->missing('qrPayload')->missing('uses')->missing('accessCode.use_count'));
 });
 
 test('opening the QR link passes the scanned code to the dashboard', function () {
@@ -207,7 +207,7 @@ test('the attendance detail page shows the record and its photo', function () {
             ->where('record.photo.id', $photo->id));
 });
 
-test('the access code page shows a QR code only while the code is active', function () {
+test('the temporary access code page provides the manual code and its status', function () {
     $admin = User::factory()->humanResources()->create();
     $active = AccessCode::factory()->create();
     $expired = AccessCode::factory()->expired()->create();
@@ -216,10 +216,12 @@ test('the access code page shows a QR code only while the code is active', funct
         ->get(route('admin.access-codes.show', $active))
         ->assertInertia(fn (Assert $page) => $page
             ->component('admin/access-codes/Show')
-            ->where('qrPayload', route('attendance.scan', ['c' => $active->token]))
-            ->where('qrSvg', fn (string $svg) => str_contains($svg, '<svg')));
+            ->where('accessCode.code', $active->code)
+            ->where('accessCode.status', 'active')
+            ->missing('qrPayload')
+            ->missing('qrSvg'));
 
     $this->actingAs($admin)
         ->get(route('admin.access-codes.show', $expired))
-        ->assertInertia(fn (Assert $page) => $page->where('qrSvg', null));
+        ->assertInertia(fn (Assert $page) => $page->where('accessCode.status', 'expired')->missing('qrSvg'));
 });

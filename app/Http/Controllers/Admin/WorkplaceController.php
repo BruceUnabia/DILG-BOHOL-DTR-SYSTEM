@@ -34,6 +34,23 @@ class WorkplaceController extends Controller
         ]);
     }
 
+    public function show(Request $request, Workplace $workplace): Response
+    {
+        abort_unless($request->user()->canAccessWorkplace($workplace->id), 404);
+
+        return Inertia::render('admin/workplaces/Show', [
+            'workplace' => $workplace->only(['id', 'name', 'address', 'is_active']),
+        ]);
+    }
+
+    public function previewQr(Request $request, Workplace $workplace, AccessCodeService $codes): HttpResponse
+    {
+        abort_unless($request->user()->canAccessWorkplace($workplace->id), 404);
+        $url = $codes->permanent($workplace, $request->user())->qrPayload();
+
+        return $this->qrImage($url);
+    }
+
     public function downloadQr(Request $request, Workplace $workplace, string $format, AccessCodeService $codes): HttpResponse
     {
         abort_unless($request->user()->canAccessWorkplace($workplace->id), 404);
@@ -41,11 +58,7 @@ class WorkplaceController extends Controller
         $filename = 'workplace-'.$workplace->id.'-qr.'.$format;
 
         if ($format === 'png') {
-            return response((new Writer(new GDLibRenderer(720, 4)))->writeString($url), 200, [
-                'Content-Type' => 'image/png',
-                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
-                'Cache-Control' => 'private, no-store',
-            ]);
+            return $this->qrImage($url, $filename);
         }
 
         return response()->streamDownload(function () use ($workplace, $url) {
@@ -59,6 +72,15 @@ class WorkplaceController extends Controller
             fputcsv($output, [$name, $url], escape: '');
             fclose($output);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
+
+    private function qrImage(string $url, ?string $filename = null): HttpResponse
+    {
+        return response((new Writer(new GDLibRenderer(720, 4)))->writeString($url), 200, [
+            'Content-Type' => 'image/png',
+            'Content-Disposition' => $filename === null ? 'inline' : 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function create(): Response

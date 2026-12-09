@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3';
-import { Plus } from '@lucide/vue';
+import { Eye, Pencil, Plus } from '@lucide/vue';
 import GeofenceMap from '@/components/dtr/GeofenceMap.vue';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
-import { create, edit, index, qr } from '@/routes/admin/workplaces';
+import { create, edit, index, show } from '@/routes/admin/workplaces';
 import type { Workplace } from '@/types/dtr';
 
 defineOptions({
@@ -16,9 +16,8 @@ const auth = usePage().props.auth;
 </script>
 
 <template>
-    <Head title="Workplaces" />
-
     <div class="flex flex-col gap-4 p-4 md:p-6">
+        <Head title="Workplaces" />
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold tracking-tight">
@@ -67,8 +66,8 @@ const auth = usePage().props.auth;
                             </th>
                         </template>
                         <th class="px-3 py-2 font-medium">Status</th>
-                        <th class="px-3 py-2">
-                            <span class="sr-only">Actions</span>
+                        <th class="px-3 py-2 text-right font-medium">
+                            Actions
                         </th>
                     </tr>
                 </thead>
@@ -118,36 +117,24 @@ const auth = usePage().props.auth;
                                 "
                             />
                         </td>
-                        <td class="px-3 py-2 text-right">
-                            <Button variant="ghost" size="sm" as-child
-                                ><a
-                                    :href="
-                                        qr.url({
-                                            workplace: workplace.id,
-                                            format: 'png',
-                                        })
-                                    "
-                                    >QR PNG</a
-                                ></Button
-                            >
-                            <Button variant="ghost" size="sm" as-child
-                                ><a
-                                    :href="
-                                        qr.url({
-                                            workplace: workplace.id,
-                                            format: 'csv',
-                                        })
-                                    "
-                                    >QR CSV</a
-                                ></Button
-                            >
+                        <td class="px-3 py-2 text-right whitespace-nowrap">
+                            <Button variant="ghost" size="sm" as-child>
+                                <Link
+                                    :href="show(workplace.id)"
+                                    :aria-label="'View ' + workplace.name"
+                                >
+                                    <Eye /> View
+                                </Link>
+                            </Button>
                             <Button
                                 v-if="auth.isHumanResources"
                                 variant="ghost"
                                 size="sm"
                                 as-child
-                                ><Link :href="edit(workplace.id)"
-                                    >Edit</Link
+                                ><Link
+                                    :href="edit(workplace.id)"
+                                    :aria-label="'Edit ' + workplace.name"
+                                    ><Pencil /> Edit</Link
                                 ></Button
                             >
                         </td>

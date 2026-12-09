@@ -29,6 +29,15 @@ class AccessCodeFactory extends Factory
         ];
     }
 
+    public function permanentFor(Workplace $workplace): static
+    {
+        return $this->state([
+            'workplace_id' => $workplace->id,
+            'permanent_workplace_id' => $workplace->id,
+            'expires_at' => null,
+        ]);
+    }
+
     /**
      * Indicate that the code has already expired.
      */

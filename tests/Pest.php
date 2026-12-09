@@ -62,14 +62,14 @@ function employeeAt(?Workplace $workplace = null): Employee
 }
 
 /**
- * Scan a valid access code for the employee's workplace and return the follow-up request payload base.
+ * Redeem a temporary access code for the employee's workplace.
  */
 function scanWorkplaceCode(TestCase $test, Employee $employee): AccessCode
 {
     $accessCode = AccessCode::factory()->create(['workplace_id' => $employee->default_workplace_id]);
 
     $test->actingAs($employee->user)
-        ->postJson(route('attendance.access'), ['code' => $accessCode->token])
+        ->postJson(route('attendance.access'), ['code' => $accessCode->code])
         ->assertOk();
 
     return $accessCode;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router } from '@inertiajs/vue3';
-import { Printer } from '@lucide/vue';
+import { Copy } from '@lucide/vue';
+import { ref } from 'vue';
 import type { BadgeTone } from '@/components/dtr/StatusBadge.vue';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
@@ -23,8 +24,6 @@ const props = defineProps<{
         status: 'active' | 'expired' | 'revoked';
         use_count?: number;
     };
-    qrSvg: string | null;
-    qrPayload: string | null;
     uses?: {
         id: number;
         employee: string | null;
@@ -42,8 +41,15 @@ const resultTones: Record<string, BadgeTone> = {
     workplace_inactive: 'yellow',
 };
 
-function printQr(): void {
-    window.print();
+const copyMessage = ref('');
+
+async function copyCode(): Promise<void> {
+    try {
+        await navigator.clipboard.writeText(props.accessCode.code);
+        copyMessage.value = 'Code copied.';
+    } catch {
+        copyMessage.value = 'Select the code and copy it manually.';
+    }
 }
 
 function revokeCode(): void {
@@ -58,40 +64,36 @@ function revokeCode(): void {
 </script>
 
 <template>
-    <Head :title="`Access code ${accessCode.code}`" />
-
     <div class="flex flex-col gap-6 p-4 md:p-6">
+        <Head :title="`Access code ${accessCode.code}`" />
         <div class="grid gap-6 lg:grid-cols-[auto_1fr]">
             <section
-                id="qr-print"
-                class="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border bg-white p-6 text-center text-neutral-900"
+                class="flex w-full flex-col items-start gap-3 rounded-xl border bg-card p-5 lg:max-w-sm"
             >
-                <p
-                    class="text-xs font-semibold tracking-widest text-neutral-500 uppercase"
-                >
-                    Scan to record attendance
+                <h2 class="font-semibold">Temporary access code</h2>
+                <p class="text-sm text-muted-foreground">
+                    {{ accessCode.workplace }}
                 </p>
-                <p class="text-xl font-bold">{{ accessCode.workplace }}</p>
-                <!-- SVG generated server-side from the code's own URL. -->
-                <div
-                    v-if="qrSvg"
-                    class="w-full max-w-75 [&_svg]:h-auto [&_svg]:w-full"
-                    v-html="qrSvg"
-                />
-                <div
-                    v-else
-                    class="grid aspect-square w-full max-w-75 place-items-center rounded-lg bg-neutral-100 text-sm text-neutral-500"
+                <p
+                    class="rounded-md border bg-muted px-3 py-2 font-mono text-2xl font-semibold tracking-widest"
                 >
-                    This code is {{ accessCode.status }} — no QR shown.
-                </div>
-                <div>
-                    <p class="text-xs text-neutral-500">Or enter code</p>
-                    <p class="font-mono text-3xl font-bold tracking-[0.3em]">
-                        {{ accessCode.code }}
-                    </p>
-                </div>
-                <p class="text-xs text-neutral-500">
-                    Valid until {{ formatDateTime(accessCode.expires_at) }}
+                    {{ accessCode.code }}
+                </p>
+                <p
+                    v-if="accessCode.status === 'active'"
+                    class="text-sm text-muted-foreground"
+                >
+                    Share this code with employees who cannot scan the workplace
+                    QR. They can enter it on their attendance screen.
+                </p>
+                <Button
+                    v-if="accessCode.status === 'active'"
+                    variant="outline"
+                    @click="copyCode"
+                    ><Copy /> Copy code</Button
+                >
+                <p role="status" class="text-sm text-muted-foreground">
+                    {{ copyMessage }}
                 </p>
             </section>
 
@@ -121,27 +123,13 @@ function revokeCode(): void {
                         <dd>{{ formatDateTime(accessCode.revoked_at) }}</dd>
                     </template>
                     <template v-if="uses">
-                        <dt class="text-muted-foreground">Accepted scans</dt>
+                        <dt class="text-muted-foreground">Accepted entries</dt>
                         <dd>{{ accessCode.use_count }}</dd>
                     </template>
                     <dt class="text-muted-foreground">Created by</dt>
                     <dd>{{ accessCode.created_by ?? '—' }}</dd>
-                    <template v-if="qrPayload">
-                        <dt class="text-muted-foreground">QR content</dt>
-                        <dd class="font-mono text-xs break-all">
-                            {{ qrPayload }}
-                        </dd>
-                    </template>
                 </dl>
-                <p class="text-xs text-muted-foreground">
-                    The QR opens the attendance page with this code. The phone
-                    must reach this server's address (APP_URL) — use your HTTPS
-                    tunnel URL when testing on a phone.
-                </p>
                 <div class="flex gap-2">
-                    <Button v-if="qrSvg" variant="outline" @click="printQr"
-                        ><Printer /> Print</Button
-                    >
                     <Button
                         v-if="accessCode.status === 'active'"
                         variant="destructive"
@@ -198,23 +186,3 @@ function revokeCode(): void {
         </section>
     </div>
 </template>
-
-<style>
-@media print {
-    body * {
-        visibility: hidden;
-    }
-
-    #qr-print,
-    #qr-print * {
-        visibility: visible;
-    }
-
-    #qr-print {
-        position: absolute;
-        inset: 0;
-        margin: auto;
-        border: none;
-    }
-}
-</style>

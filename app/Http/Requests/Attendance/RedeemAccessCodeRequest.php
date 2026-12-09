@@ -16,6 +16,7 @@ class RedeemAccessCodeRequest extends FormRequest
     {
         return [
             'code' => ['required', 'string', 'max:2048'],
+            'scanned' => ['sometimes', 'boolean'],
         ];
     }
 }

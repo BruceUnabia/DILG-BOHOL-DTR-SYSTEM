@@ -8,10 +8,6 @@ use App\Models\AccessCodeUse;
 use App\Models\AuditLog;
 use App\Models\Workplace;
 use App\Services\Attendance\AccessCodeService;
-use BaconQrCode\Renderer\Image\SvgImageBackEnd;
-use BaconQrCode\Renderer\ImageRenderer;
-use BaconQrCode\Renderer\RendererStyle\RendererStyle;
-use BaconQrCode\Writer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,6 +34,7 @@ class AccessCodeController extends Controller
                 ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereKey($user->workplace_id))
                 ->orderBy('name')->get(['id', 'name']),
             'defaultHours' => config()->integer('dtr.access_code_ttl_hours'),
+            'selectedWorkplaceId' => $request->integer('workplace') ?: null,
         ]);
     }
 
@@ -74,8 +71,6 @@ class AccessCodeController extends Controller
 
         return Inertia::render('admin/access-codes/Show', [
             'accessCode' => $this->present($accessCode, $user->isHumanResources()),
-            'qrSvg' => $accessCode->isActive() ? $this->qrSvg($accessCode->qrPayload()) : null,
-            'qrPayload' => $accessCode->isActive() ? $accessCode->qrPayload() : null,
             ...($user->isHumanResources() ? ['uses' => $accessCode->uses()
                 ->with('employee:id,employee_code,full_name')
                 ->latest('id')
@@ -126,12 +121,5 @@ class AccessCodeController extends Controller
                 'last_used_at' => $code->last_used_at?->toIso8601String(),
             ] : []),
         ];
-    }
-
-    private function qrSvg(string $payload): string
-    {
-        $writer = new Writer(new ImageRenderer(new RendererStyle(360, 2), new SvgImageBackEnd));
-
-        return $writer->writeString($payload);
     }
 }

@@ -23,7 +23,7 @@ async function stopScanner(): Promise<void> {
 onMounted(async () => {
     if (!window.isSecureContext) {
         error.value =
-            'The camera needs a secure (HTTPS) page. Use the access code below instead.';
+            'The camera needs a secure (HTTPS) page. Enter a temporary access code below.';
         starting.value = false;
 
         return;
@@ -49,8 +49,8 @@ onMounted(async () => {
     } catch (exception) {
         error.value =
             exception instanceof Error && exception.name === 'NotAllowedError'
-                ? 'Camera permission was denied. Allow camera access or enter the access code.'
-                : 'Could not start the camera. Enter the access code instead.';
+                ? 'Camera permission was denied. Allow camera access or enter a temporary access code.'
+                : 'Could not start the camera. Enter a temporary access code below.';
     } finally {
         starting.value = false;
     }

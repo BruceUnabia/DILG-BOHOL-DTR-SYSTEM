@@ -82,12 +82,12 @@ const locationNote = ref<string | null>(null);
 const faceTurn = ref<'left' | 'right' | null>(null);
 
 const accessHttp = useHttp<
-    { code: string },
+    { code: string; scanned: boolean },
     {
         workplace: { id: number; name: string };
         face_turn: 'left' | 'right' | null;
     }
->({ code: '' });
+>({ code: '', scanned: false });
 const attendanceHttp = useHttp<
     {
         type: AttendanceTypeValue;
@@ -157,12 +157,13 @@ function openFlow(type: AttendanceTypeValue): void {
     dialogOpen.value = true;
 }
 
-async function redeem(code: string): Promise<void> {
+async function redeem(code: string, scanned = false): Promise<void> {
     if (!code.trim()) {
         return;
     }
 
     accessHttp.code = code.trim();
+    accessHttp.scanned = scanned;
 
     try {
         const response = await accessHttp.post(access.url());
@@ -313,7 +314,7 @@ onMounted(() => {
         // Opened from the printed QR code with the phone's camera app.
         window.history.replaceState({}, '', dashboard.url());
         openFlow(isTimedIn.value ? 'time_out' : 'time_in');
-        void redeem(props.scannedCode);
+        void redeem(props.scannedCode, true);
     }
 });
 </script>
@@ -485,8 +486,7 @@ onMounted(() => {
                     </DialogTitle>
                     <DialogDescription>
                         <template v-if="step === 'scan'"
-                            >Scan the workplace QR code or type the access
-                            code.</template
+                            >Scan the workplace QR code to continue.</template
                         >
                         <template
                             v-else-if="
@@ -509,7 +509,7 @@ onMounted(() => {
                 <div v-if="step === 'scan'" class="space-y-4">
                     <QrScanner
                         v-if="!accessHttp.processing"
-                        @decoded="redeem"
+                        @decoded="(code) => redeem(code, true)"
                     />
                     <div v-else class="grid h-40 place-items-center">
                         <Loader2
@@ -521,7 +521,9 @@ onMounted(() => {
                         class="space-y-2"
                         @submit.prevent="redeem(manualCode)"
                     >
-                        <Label for="manual-code">Or enter access code</Label>
+                        <Label for="manual-code"
+                            >Can't scan? Enter a temporary access code</Label
+                        >
                         <div class="flex gap-2">
                             <Input
                                 id="manual-code"

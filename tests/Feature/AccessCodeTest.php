@@ -6,15 +6,23 @@ use App\Models\AccessCode;
 use App\Models\AccessCodeUse;
 use App\Models\User;
 use App\Models\Workplace;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary codes expire', function () {
     $employee = employeeAt();
     $workplace = $employee->defaultWorkplace;
     $admin = User::factory()->admin()->create(['workplace_id' => $workplace->id]);
-    $this->actingAs($admin)
+    $this->actingAs($admin)->get(route('admin.workplaces.show', $workplace))
+        ->assertInertia(fn (Assert $page) => $page->component('admin/workplaces/Show')->where('workplace.name', $workplace->name));
+    $preview = $this->get(route('admin.workplaces.qr-preview', $workplace))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'image/png')
+        ->assertHeader('Content-Disposition', 'inline');
+    $png = $this
         ->get(route('admin.workplaces.qr', ['workplace' => $workplace, 'format' => 'png']))
         ->assertDownload("workplace-{$workplace->id}-qr.png")
         ->assertHeader('Content-Type', 'image/png');
+    expect($png->getContent())->toBe($preview->getContent())->toStartWith("\x89PNG\r\n\x1A\n");
 
     $code = AccessCode::sole();
     expect($code->expires_at)->toBeNull();
@@ -30,6 +38,8 @@ test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary
         ->assertOk()->assertJsonPath('workplace.id', $workplace->id);
 
     $otherWorkplace = Workplace::factory()->create();
+    $this->actingAs($admin)->get(route('admin.workplaces.show', $otherWorkplace))->assertNotFound();
+    $this->get(route('admin.workplaces.qr-preview', $otherWorkplace))->assertNotFound();
     $this->actingAs($admin)->get(route('admin.workplaces.qr', ['workplace' => $otherWorkplace, 'format' => 'png']))
         ->assertNotFound();
     $this->post(route('admin.access-codes.store'), ['workplace_id' => $otherWorkplace->id, 'valid_for_hours' => 12])
@@ -37,11 +47,12 @@ test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary
     $this->actingAs(User::factory()->create(['role' => UserRole::ProvincialDirector]))
         ->get(route('admin.workplaces.qr', ['workplace' => $workplace, 'format' => 'png']))
         ->assertForbidden();
+    $this->get(route('admin.workplaces.qr-preview', $workplace))->assertForbidden();
 });
 
 test('a valid QR token unlocks attendance and is logged', function () {
     $employee = employeeAt();
-    $accessCode = AccessCode::factory()->create(['workplace_id' => $employee->default_workplace_id]);
+    $accessCode = AccessCode::factory()->permanentFor($employee->defaultWorkplace)->create();
 
     $this->actingAs($employee->user)
         ->postJson(route('attendance.access'), ['code' => $accessCode->token])
@@ -56,7 +67,9 @@ test('a valid QR token unlocks attendance and is logged', function () {
 
 test('the full QR URL and the lowercase short code are both accepted', function (string $format) {
     $employee = employeeAt();
-    $accessCode = AccessCode::factory()->create(['workplace_id' => $employee->default_workplace_id]);
+    $accessCode = $format === 'url'
+        ? AccessCode::factory()->permanentFor($employee->defaultWorkplace)->create()
+        : AccessCode::factory()->for($employee->defaultWorkplace, 'workplace')->create();
 
     $submitted = $format === 'url'
         ? route('attendance.scan', ['c' => $accessCode->token])
@@ -67,6 +80,26 @@ test('the full QR URL and the lowercase short code are both accepted', function 
         ->assertOk();
 })->with(['url', 'short code']);
 
+test('temporary access codes cannot be redeemed through a QR scan', function () {
+    $employee = employeeAt();
+    $accessCode = AccessCode::factory()->for($employee->defaultWorkplace, 'workplace')->create();
+
+    $this->actingAs($employee->user);
+    foreach ([
+        ['code' => $accessCode->token],
+        ['code' => $accessCode->qrPayload()],
+        ['code' => route('attendance.scan', ['c' => $accessCode->code])],
+        ['code' => $accessCode->code, 'scanned' => true],
+    ] as $attempt) {
+        $this->postJson(route('attendance.access'), $attempt)->assertUnprocessable()->assertJsonValidationErrors('code');
+    }
+    expect($accessCode->fresh()->use_count)->toBe(0);
+
+    $this->postJson(route('attendance.access'), ['code' => strtolower($accessCode->code), 'scanned' => false])
+        ->assertOk()
+        ->assertJsonPath('workplace.id', $accessCode->workplace_id);
+});
+
 test('unusable codes are rejected with a reason and the attempt is logged', function (string $state, AccessCodeUseResult $expected) {
     $employee = employeeAt();
     $accessCode = match ($state) {
@@ -76,7 +109,7 @@ test('unusable codes are rejected with a reason and the attempt is logged', func
     };
 
     $this->actingAs($employee->user)
-        ->postJson(route('attendance.access'), ['code' => $accessCode->token])
+        ->postJson(route('attendance.access'), ['code' => $accessCode->code])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['code' => $expected->message()]);
 
@@ -117,8 +150,9 @@ test('a code expires after the default 12 hours', function () {
     $this->travel(1)->second();
 
     $this->actingAs($employee->user)
-        ->postJson(route('attendance.access'), ['code' => $accessCode->token])
-        ->assertUnprocessable();
+        ->postJson(route('attendance.access'), ['code' => $accessCode->code])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['code' => AccessCodeUseResult::Expired->message()]);
 });
 
 test('administrators can revoke a code', function () {

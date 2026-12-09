@@ -15,13 +15,14 @@ import PasskeyVerify from '@/components/PasskeyVerify.vue';
 defineOptions({
     layout: {
         title: 'Log in to your account',
-        description: 'Enter your email and password below to log in',
+        description: 'Enter your credentials to log in',
     },
 });
 
 defineProps<{
     status?: string;
     canResetPassword: boolean;
+    demoLoginEnabled: boolean;
 }>();
 </script>
 
@@ -45,16 +46,24 @@ defineProps<{
     >
         <div class="grid gap-6">
             <div class="grid gap-2">
-                <Label for="email">Email address</Label>
+                <Label for="email">{{
+                    demoLoginEnabled
+                        ? 'Email or demo username'
+                        : 'Email address'
+                }}</Label>
                 <Input
                     id="email"
-                    type="email"
+                    :type="demoLoginEnabled ? 'text' : 'email'"
                     name="email"
                     required
                     v-focus
                     :tabindex="1"
-                    autocomplete="email"
-                    placeholder="email@example.com"
+                    autocomplete="username"
+                    :placeholder="
+                        demoLoginEnabled
+                            ? 'Email or demo username'
+                            : 'email@example.com'
+                    "
                 />
                 <InputError :message="errors.email" />
             </div>

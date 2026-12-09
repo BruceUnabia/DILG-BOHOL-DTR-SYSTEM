@@ -8,6 +8,7 @@ use App\Models\AccessCodeUse;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\Workplace;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -54,19 +55,21 @@ class AccessCodeService
     /**
      * Validate a scanned QR payload or typed code and log the attempt.
      *
-     * Accepts the full QR URL (…/attend?c=TOKEN), the raw token, or the short code. Nothing the
-     * browser sends about the workplace is trusted: the workplace comes from the stored code.
+     * Printed QR URLs and tokens use a permanent workplace code. The short code is a manual fallback.
      */
     public function redeem(string $submittedValue, Employee $employee, Request $request): AccessCodeRedemption
     {
         $normalized = $this->normalize($submittedValue);
+        $scanned = $request->boolean('scanned') || str_contains($submittedValue, '://')
+            || strlen($normalized) > self::SHORT_CODE_LENGTH;
 
         $accessCode = $normalized === ''
             ? null
             : AccessCode::query()
                 ->with('workplace')
-                ->where('token', $normalized)
-                ->orWhere('code', Str::upper($normalized))
+                ->when($scanned,
+                    fn (Builder $query) => $query->whereNotNull('permanent_workplace_id')->where('token', $normalized),
+                    fn (Builder $query) => $query->whereNull('permanent_workplace_id')->where('code', Str::upper($normalized)))
                 ->first();
 
         $result = match (true) {

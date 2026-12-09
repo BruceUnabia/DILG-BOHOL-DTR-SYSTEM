@@ -1,6 +1,12 @@
 <?php
 
 return [
+    'demo_logins' => [
+        'pddemo' => 'pd@dilg-demo.test',
+        'hrdemo' => 'hr@dilg-demo.test',
+        'admindemo' => 'admin@dilg-demo.test',
+        'userdemo' => 'employee@dilg-demo.test',
+    ],
 
     /*
     |--------------------------------------------------------------------------
