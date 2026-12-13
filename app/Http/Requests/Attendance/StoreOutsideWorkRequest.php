@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Attendance;
 
 use App\Enums\OfficialBusinessPeriod;
+use App\Services\Attendance\OutsideWorkAttachments;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -25,6 +26,6 @@ class StoreOutsideWorkRequest extends FormRequest
             'end_time' => ['exclude_with:period', 'required_without:period', 'date_format:H:i', 'after:start_time'],
             'location' => ['required', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:2000'],
-        ];
+        ] + OutsideWorkAttachments::rules();
     }
 }

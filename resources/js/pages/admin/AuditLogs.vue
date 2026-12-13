@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { Head } from '@inertiajs/vue3';
+import { Form, Head } from '@inertiajs/vue3';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { formatDateTime } from '@/lib/dtr';
 import { index } from '@/routes/admin/audit-logs';
 import type { Paginated } from '@/types/dtr';
@@ -10,6 +12,17 @@ defineOptions({
 });
 
 defineProps<{
+    filters: {
+        actor_role: string;
+        user_id?: number;
+        workplace_id?: number;
+        action?: string;
+        date_from?: string;
+        date_to?: string;
+    } | null;
+    actors: { id: number; name: string }[];
+    workplaces: { id: number; name: string }[];
+    actions: string[];
     logs: Paginated<{
         id: number;
         action: string;
@@ -33,6 +46,100 @@ defineProps<{
                 Administrative changes with before and after values.
             </p>
         </div>
+
+        <Form
+            v-if="filters"
+            :action="index()"
+            class="flex flex-wrap items-end gap-3"
+            #default="{ errors, processing }"
+        >
+            <label class="grid gap-1 text-sm"
+                >Actor role
+                <select
+                    name="actor_role"
+                    class="h-9 rounded-md border bg-background px-2"
+                    :value="filters.actor_role"
+                >
+                    <option value="admin">Office Admin</option>
+                    <option value="hr">HR</option>
+                    <option value="pd">Provincial Director</option>
+                    <option value="employee">Employee</option>
+                    <option value="all">All roles</option>
+                </select>
+            </label>
+            <label class="grid gap-1 text-sm"
+                >Actor
+                <select
+                    name="user_id"
+                    class="h-9 rounded-md border bg-background px-2"
+                    :value="filters.user_id ?? ''"
+                >
+                    <option value="">All actors</option>
+                    <option
+                        v-for="actor in actors"
+                        :key="actor.id"
+                        :value="actor.id"
+                    >
+                        {{ actor.name }}
+                    </option>
+                </select>
+            </label>
+            <label class="grid gap-1 text-sm"
+                >Workplace
+                <select
+                    name="workplace_id"
+                    class="h-9 rounded-md border bg-background px-2"
+                    :value="filters.workplace_id ?? ''"
+                >
+                    <option value="">All workplaces</option>
+                    <option
+                        v-for="workplace in workplaces"
+                        :key="workplace.id"
+                        :value="workplace.id"
+                    >
+                        {{ workplace.name }}
+                    </option>
+                </select>
+            </label>
+            <label class="grid gap-1 text-sm"
+                >Action
+                <select
+                    name="action"
+                    class="h-9 rounded-md border bg-background px-2"
+                    :value="filters.action ?? ''"
+                >
+                    <option value="">All actions</option>
+                    <option
+                        v-for="action in actions"
+                        :key="action"
+                        :value="action"
+                    >
+                        {{ action }}
+                    </option>
+                </select>
+            </label>
+            <label class="grid gap-1 text-sm"
+                >From
+                <Input
+                    name="date_from"
+                    type="date"
+                    :default-value="filters.date_from ?? ''"
+            /></label>
+            <label class="grid gap-1 text-sm"
+                >To
+                <Input
+                    name="date_to"
+                    type="date"
+                    :default-value="filters.date_to ?? ''"
+            /></label>
+            <Button type="submit" :disabled="processing">Filter</Button>
+            <p
+                v-if="Object.keys(errors).length"
+                class="w-full text-sm text-destructive"
+            >
+                {{ Object.values(errors)[0] }}
+            </p>
+        </Form>
 
         <div class="overflow-x-auto rounded-xl border bg-card">
             <table class="w-full text-sm">

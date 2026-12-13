@@ -32,10 +32,12 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property UserRole $role
  * @property bool $is_active
  * @property int|null $workplace_id
+ * @property string|null $profile_picture_path
+ * @property-read Workplace|null $workplace
  * @property-read Employee|null $employee
  */
 #[Fillable(['name', 'email', 'password', 'role', 'is_active', 'workplace_id'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'profile_picture_path'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -73,6 +75,14 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function employee(): HasOne
     {
         return $this->hasOne(Employee::class);
+    }
+
+    public function avatarUrl(): ?string
+    {
+        return $this->profile_picture_path === null ? null : route('profile.picture.show', [
+            'user' => $this,
+            'v' => substr(hash('sha256', $this->profile_picture_path), 0, 16),
+        ], absolute: false);
     }
 
     public function isAdmin(): bool

@@ -59,9 +59,6 @@ const auth = usePage().props.auth;
                                 Radius
                             </th>
                             <th class="px-3 py-2 text-right font-medium">
-                                Max GPS accuracy
-                            </th>
-                            <th class="px-3 py-2 text-right font-medium">
                                 Records
                             </th>
                         </template>
@@ -74,7 +71,7 @@ const auth = usePage().props.auth;
                 <tbody class="divide-y">
                     <tr v-if="workplaces.length === 0">
                         <td
-                            :colspan="auth.isHumanResources ? 7 : 3"
+                            :colspan="auth.isHumanResources ? 6 : 3"
                             class="px-3 py-8 text-center text-muted-foreground"
                         >
                             No workplaces yet.
@@ -103,9 +100,6 @@ const auth = usePage().props.auth;
                                 {{ workplace.geofence_radius_meters }} m
                             </td>
                             <td class="px-3 py-2 text-right tabular-nums">
-                                ±{{ workplace.max_gps_accuracy_meters }} m
-                            </td>
-                            <td class="px-3 py-2 text-right tabular-nums">
                                 {{ workplace.attendance_records_count }}
                             </td>
                         </template>
@@ -113,7 +107,7 @@ const auth = usePage().props.auth;
                             <StatusBadge
                                 :tone="workplace.is_active ? 'green' : 'gray'"
                                 :label="
-                                    workplace.is_active ? 'Active' : 'Inactive'
+                                    workplace.is_active ? 'Active' : 'Archived'
                                 "
                             />
                         </td>

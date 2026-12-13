@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatShortDate } from '@/lib/dtr';
 import { store } from '@/routes/outside-work';
+import { download, replace } from '@/routes/outside-work/attachments';
 import type { RequestStatus } from '@/types/dtr';
 
 defineProps<{
@@ -19,9 +20,22 @@ defineProps<{
         location: string;
         remarks: string | null;
         status: RequestStatus;
+        attachments: { id: number; name: string; size: number }[];
+        attachment_version: string;
     }[];
     today: string;
 }>();
+
+const supportedFiles = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx';
+
+function attachmentError(errors: Record<string, string>): string | undefined {
+    return Object.entries(errors).find(
+        ([key]) =>
+            key.startsWith('attachments') ||
+            key.startsWith('keep_attachment_ids') ||
+            key === 'attachment_version',
+    )?.[1];
+}
 
 const textareaClass =
     'min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm';
@@ -40,6 +54,7 @@ const textareaClass =
         <Form
             v-bind="store.form()"
             reset-on-success
+            error-bag="ob-submit"
             class="space-y-3 rounded-xl border bg-card p-4"
             v-slot="{ errors, processing }"
         >
@@ -101,6 +116,21 @@ const textareaClass =
                 <textarea id="remarks" name="remarks" :class="textareaClass" />
                 <InputError :message="errors.remarks" />
             </div>
+            <div class="grid gap-1.5">
+                <Label for="ob-attachments">Supporting files (optional)</Label>
+                <input
+                    class="block w-full rounded-md border px-2 py-1 text-sm"
+                    id="ob-attachments"
+                    type="file"
+                    name="attachments[]"
+                    :accept="supportedFiles"
+                    multiple
+                />
+                <p class="text-xs text-muted-foreground">
+                    Up to 3 PDF, JPG, PNG, DOCX, or XLSX files, 2 MB each.
+                </p>
+                <InputError :message="attachmentError(errors)" />
+            </div>
             <Button type="submit" class="h-11 w-full" :disabled="processing"
                 >Submit</Button
             >
@@ -131,6 +161,85 @@ const textareaClass =
                         {{ record.period }} ·
                         {{ record.location }}
                     </p>
+                    <ul
+                        v-if="record.attachments.length"
+                        class="flex flex-wrap gap-x-3 gap-y-1 text-sm"
+                    >
+                        <li v-for="file in record.attachments" :key="file.id">
+                            <a
+                                class="break-all text-primary underline"
+                                :href="
+                                    download.url({
+                                        outsideWork: record.id,
+                                        attachment: file.id,
+                                    })
+                                "
+                                >{{ file.name }}</a
+                            >
+                        </li>
+                    </ul>
+                    <details
+                        v-if="record.status === 'pending'"
+                        class="mt-2 text-sm"
+                    >
+                        <summary class="cursor-pointer font-medium">
+                            Update supporting files
+                        </summary>
+                        <Form
+                            :action="replace(record.id)"
+                            :error-bag="'ob-files-' + record.id"
+                            :key="record.attachment_version"
+                            reset-on-success
+                            class="mt-2 space-y-2"
+                            #default="{ errors, processing }"
+                        >
+                            <input
+                                type="hidden"
+                                name="attachment_version"
+                                :value="record.attachment_version"
+                            />
+                            <p
+                                v-if="record.attachments.length"
+                                class="text-muted-foreground"
+                            >
+                                Uncheck a file to remove it.
+                            </p>
+                            <label
+                                v-for="file in record.attachments"
+                                :key="file.id"
+                                class="flex items-center gap-2 break-all"
+                            >
+                                <input
+                                    type="checkbox"
+                                    name="keep_attachment_ids[]"
+                                    :value="file.id"
+                                    checked
+                                />
+                                Keep {{ file.name }}
+                            </label>
+                            <Label :for="'ob-files-' + record.id"
+                                >Add or replace files</Label
+                            >
+                            <input
+                                class="block w-full rounded-md border px-2 py-1 text-sm"
+                                :id="'ob-files-' + record.id"
+                                name="attachments[]"
+                                type="file"
+                                :accept="supportedFiles"
+                                multiple
+                            />
+                            <p class="text-xs text-muted-foreground">
+                                Keep or upload up to 3 files total, 2 MB each.
+                            </p>
+                            <InputError :message="attachmentError(errors)" />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                :disabled="processing"
+                                >Save files</Button
+                            >
+                        </Form>
+                    </details>
                 </li>
             </ul>
         </section>

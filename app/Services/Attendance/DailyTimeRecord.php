@@ -10,29 +10,62 @@ use App\Models\Employee;
 use App\Models\OutsideWorkRecord;
 use Carbon\CarbonImmutable;
 use Generator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DailyTimeRecord
 {
     public const CERTIFICATION = 'I certify on my honor that the above is a true and correct report of the hours of work performed, record of which was made daily at the time of arrival and departure from office.';
 
     /**
-     * @return list<array{day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>
+     * @return list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>
      */
     public function rows(Employee $employee, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId = null): array
     {
-        $punches = $employee->attendanceRecords()->notVoided()
-            ->when($workplaceId !== null, fn ($query) => $query->where('workplace_id', $workplaceId))
-            ->where('effective_at', '>=', $start)
-            ->where('effective_at', '<', $end->addDay())
-            ->orderBy('effective_at')->orderBy('id')->get()
-            ->groupBy(fn (AttendanceRecord $record) => $record->effective_at->toDateString());
+        return $this->employeeRows([$employee], $start, $end, $workplaceId)->current()[1];
+    }
 
-        $business = $employee->outsideWorkRecords()
-            ->where('status', RequestStatus::Approved)
-            ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
-            ->orderBy('id')->get()
-            ->groupBy(fn (OutsideWorkRecord $record) => $record->work_date->toDateString());
+    /**
+     * @param  iterable<Employee>  $employees
+     * @return Generator<int, array{Employee, list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>}>
+     */
+    public function employeeRows(iterable $employees, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId = null): Generator
+    {
+        $employees = LazyCollection::make(function () use ($employees): Generator {
+            foreach ($employees as $employee) {
+                yield $employee;
+            }
+        });
 
+        foreach ($employees->chunk(100) as $batch) {
+            $ids = $batch->map(fn (Employee $employee) => $employee->id)->values()->all();
+            $punches = AttendanceRecord::query()->whereIn('employee_id', $ids)->notVoided()
+                ->when($workplaceId !== null, fn ($query) => $query->where('workplace_id', $workplaceId))
+                ->where('effective_at', '>=', $start)->where('effective_at', '<', $end->addDay())
+                ->orderBy('effective_at')->orderBy('id')->get()
+                ->groupBy(['employee_id', fn (AttendanceRecord $record) => $record->effective_at->toDateString()]);
+            $business = OutsideWorkRecord::query()->whereIn('employee_id', $ids)
+                ->where('status', RequestStatus::Approved)
+                ->where('work_date', '>=', $start->toDateString())
+                ->where('work_date', '<', $end->addDay()->toDateString())
+                ->orderBy('id')->get()
+                ->groupBy(['employee_id', fn (OutsideWorkRecord $record) => $record->work_date->toDateString()]);
+
+            foreach ($batch as $employee) {
+                yield [$employee, $this->buildRows($start, $end, $punches->get($employee->id, collect()), $business->get($employee->id, collect()))];
+            }
+        }
+    }
+
+    /**
+     * @param  Collection<string, Collection<int, AttendanceRecord>>  $punches
+     * @param  Collection<string, Collection<int, OutsideWorkRecord>>  $business
+     * @return list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>
+     */
+    private function buildRows(CarbonImmutable $start, CarbonImmutable $end, Collection $punches, Collection $business): array
+    {
         $rows = [];
         for ($date = $start; $date <= $end; $date = $date->addDay()) {
             $dateKey = $date->toDateString();
@@ -87,6 +120,7 @@ class DailyTimeRecord
             }
 
             $rows[] = [
+                'date' => $dateKey,
                 'day' => $date->day,
                 'punches' => $times,
                 'morning' => $morning === [] ? null : implode(' / ', $morning),
@@ -96,6 +130,60 @@ class DailyTimeRecord
         }
 
         return $rows;
+    }
+
+    /**
+     * @param  iterable<Employee>  $employees
+     * @return Generator<int, list<string>>
+     */
+    public function consolidatedCsv(iterable $employees, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId): Generator
+    {
+        yield ['Employee code', 'Employee name', 'Workplace', 'Date', 'AM arrival', 'AM departure', 'PM arrival', 'PM departure', 'AM Official Business', 'PM Official Business', 'Full-day Official Business or weekend', 'Undertime hours', 'Undertime minutes'];
+
+        foreach ($this->employeeRows($employees, $start, $end, $workplaceId) as [$employee, $rows]) {
+            $code = $this->csvText($employee->employee_code);
+            $name = $this->csvText($employee->full_name);
+            $workplace = $this->csvText($employee->defaultWorkplace->name ?? '');
+
+            foreach ($rows as $row) {
+                [$amIn, $amOut, $pmIn, $pmOut] = $row['punches'];
+                $morning = $row['fullDay'] === null && $row['morning'] === null;
+                $afternoon = $row['fullDay'] === null && $row['afternoon'] === null;
+                yield [
+                    $code, $name, $workplace, $row['date'],
+                    $morning ? $amIn : '', $morning ? $amOut : '', $afternoon ? $pmIn : '', $afternoon ? $pmOut : '',
+                    $row['morning'] ?? '', $row['afternoon'] ?? '', $row['fullDay'] ?? '', '', '',
+                ];
+            }
+        }
+    }
+
+    private function csvText(string $text): string
+    {
+        return preg_match('/^[\s\p{Z}]*[=+\-@]|^[\t\r\n]/u', $text) ? "'".$text : $text;
+    }
+
+    /** @param iterable<list<int|string>> $records */
+    public function downloadCsv(iterable $records, string $filename): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($records): void {
+            $output = fopen('php://output', 'w');
+            if ($output === false) {
+                throw new RuntimeException('Could not open the DTR CSV stream.');
+            }
+
+            try {
+                fwrite($output, "\xEF\xBB\xBF");
+                foreach ($records as $row) {
+                    fputcsv($output, $row, escape: '', eol: "\r\n");
+                }
+            } finally {
+                fclose($output);
+            }
+        }, $filename, [
+            'Cache-Control' => 'private, no-store',
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     public function periodLabel(CarbonImmutable $start, CarbonImmutable $end): string
@@ -108,12 +196,12 @@ class DailyTimeRecord
     }
 
     /**
-     * @param  list<array{day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>  $rows
+     * @param  list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>  $rows
      * @return Generator<int, list<int|string>>
      */
     public function csv(string $name, string $period, array $rows): Generator
     {
-        $name = preg_match('/^[\s\p{Z}]*[=+\-@]|^[\t\r\n]/u', $name) ? "'".$name : $name;
+        $name = $this->csvText($name);
 
         yield ['Civil Service Form No. 48'];
         yield ['DAILY TIME RECORD'];

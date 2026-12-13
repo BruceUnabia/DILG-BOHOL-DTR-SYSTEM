@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { Briefcase, ClipboardPen, History, House } from '@lucide/vue';
+import { Briefcase, ClipboardPen, FileText, History, House } from '@lucide/vue';
 import { computed } from 'vue';
 import AppLogo from '@/components/AppLogo.vue';
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
@@ -15,7 +15,7 @@ import UserMenuContent from '@/components/UserMenuContent.vue';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import { dilgThemeEnabled } from '@/lib/dilgTheme';
 import { dashboard } from '@/routes';
-import { history } from '@/routes/attendance';
+import { dailyTimeRecord, history } from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 
@@ -26,6 +26,7 @@ const { isCurrentUrl } = useCurrentUrl();
 const tabs = [
     { title: 'Home', href: dashboard(), icon: House },
     { title: 'History', href: history(), icon: History },
+    { title: 'DTR', href: dailyTimeRecord(), icon: FileText },
     { title: 'Official Business', href: outsideWork(), icon: Briefcase },
     { title: 'Corrections', href: corrections(), icon: ClipboardPen },
 ];
@@ -74,12 +75,15 @@ const tabs = [
         <nav
             class="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]"
         >
-            <div class="mx-auto grid max-w-xl grid-cols-4">
+            <div class="mx-auto grid max-w-xl grid-cols-5">
                 <Link
                     v-for="tab in tabs"
                     :key="tab.title"
                     :href="tab.href"
-                    class="dilg-employee-tab flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium"
+                    class="dilg-employee-tab flex flex-col items-center gap-0.5 px-0.5 py-2 text-center text-[11px] font-medium"
+                    :aria-label="
+                        tab.title === 'DTR' ? 'Daily Time Record' : tab.title
+                    "
                     :aria-current="isCurrentUrl(tab.href) ? 'page' : undefined"
                     :class="
                         isCurrentUrl(tab.href)

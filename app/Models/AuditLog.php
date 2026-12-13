@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Auth;
 /**
  * @property int $id
  * @property int|null $user_id
+ * @property string|null $actor_role
+ * @property int|null $workplace_id
  * @property string $action
  * @property string|null $auditable_type
  * @property int|null $auditable_id
@@ -20,7 +22,7 @@ use Illuminate\Support\Facades\Auth;
  * @property string|null $ip_address
  * @property Carbon $created_at
  */
-#[Fillable(['user_id', 'action', 'auditable_type', 'auditable_id', 'old_values', 'new_values', 'ip_address'])]
+#[Fillable(['user_id', 'actor_role', 'workplace_id', 'action', 'auditable_type', 'auditable_id', 'old_values', 'new_values', 'ip_address'])]
 class AuditLog extends Model
 {
     public const UPDATED_AT = null;
@@ -44,10 +46,21 @@ class AuditLog extends Model
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
      */
-    public static function record(string $action, ?Model $auditable = null, ?array $oldValues = null, ?array $newValues = null): self
+    public static function record(string $action, ?Model $auditable = null, ?array $oldValues = null, ?array $newValues = null, ?int $workplaceId = null): self
     {
+        $actor = Auth::user();
+        $workplaceId ??= match (true) {
+            $auditable instanceof Workplace => $auditable->id,
+            $auditable instanceof AccessCode, $auditable instanceof AttendanceRecord, $auditable instanceof User => $auditable->workplace_id,
+            $auditable instanceof Employee => $auditable->default_workplace_id,
+            $auditable instanceof CorrectionRequest, $auditable instanceof OutsideWorkRecord => $auditable->employee->default_workplace_id,
+            default => null,
+        };
+
         return self::create([
-            'user_id' => Auth::id(),
+            'user_id' => $actor?->id,
+            'actor_role' => $actor?->role->value,
+            'workplace_id' => $workplaceId ?? $actor?->workplace_id,
             'action' => $action,
             'auditable_type' => $auditable?->getMorphClass(),
             'auditable_id' => $auditable?->getKey(),

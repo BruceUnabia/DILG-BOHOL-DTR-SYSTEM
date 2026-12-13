@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Form, Head, usePage } from '@inertiajs/vue3';
-import { Link } from '@inertiajs/vue3';
+import { Form, Head, Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/DeleteUser.vue';
-import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
+import ProfilePictureForm from '@/components/ProfilePictureForm.vue';
+import ProfileSectionHeading from '@/components/ProfileSectionHeading.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +23,28 @@ defineOptions({
     },
 });
 
+const props = defineProps<{
+    employment: {
+        role: string;
+        workplace: string | null;
+        employeeCode: string | null;
+        position: string | null;
+        department: string | null;
+    };
+}>();
+
+const employmentFields = computed(() => [
+    ...(props.employment.employeeCode
+        ? [
+              { label: 'Employee code', value: props.employment.employeeCode },
+              { label: 'Position', value: props.employment.position },
+              { label: 'Department', value: props.employment.department },
+          ]
+        : []),
+    { label: 'Role', value: props.employment.role },
+    { label: 'Workplace', value: props.employment.workplace },
+]);
+
 const page = usePage();
 const user = computed(() => page.props.auth.user);
 </script>
@@ -30,51 +52,71 @@ const user = computed(() => page.props.auth.user);
 <template>
     <Head title="Profile settings" />
 
-    <h1 class="sr-only">Profile settings</h1>
+    <section class="space-y-6 rounded-xl border bg-card p-4 sm:p-7">
+        <h1 class="text-center text-2xl font-semibold tracking-tight">
+            Profile information
+        </h1>
 
-    <div class="flex flex-col space-y-6">
-        <Heading
-            variant="small"
-            title="Profile"
-            description="Update your name and email address"
-        />
+        <ProfileSectionHeading>Employment information</ProfileSectionHeading>
+        <div
+            class="grid min-w-0 gap-5 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)] sm:items-start"
+        >
+            <ProfilePictureForm :name="user.name" :picture="user.avatar" />
+            <dl class="grid min-w-0 gap-3">
+                <div
+                    v-for="field in employmentFields"
+                    :key="field.label"
+                    class="grid gap-1.5"
+                >
+                    <dt class="text-sm font-medium">{{ field.label }}</dt>
+                    <dd
+                        class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm break-words"
+                    >
+                        {{ field.value || 'Not assigned' }}
+                    </dd>
+                </div>
+            </dl>
+        </div>
 
+        <ProfileSectionHeading>Personal information</ProfileSectionHeading>
         <Form
             v-bind="ProfileController.update.form()"
             class="space-y-6"
             v-slot="{ errors, processing }"
         >
-            <div class="grid gap-2">
-                <Label for="name">Name</Label>
-                <Input
-                    id="name"
-                    class="mt-1 block w-full"
-                    name="name"
-                    :default-value="user.name"
-                    required
-                    autocomplete="name"
-                    placeholder="Full name"
-                />
-                <InputError class="mt-2" :message="errors.name" />
-            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div class="grid content-start gap-1.5">
+                    <Label for="name">Name</Label>
+                    <Input
+                        id="name"
+                        class="h-10 w-full"
+                        name="name"
+                        :default-value="user.name"
+                        required
+                        autocomplete="name"
+                        placeholder="Full name"
+                    />
+                    <InputError class="mt-2" :message="errors.name" />
+                </div>
 
-            <div class="grid gap-2">
-                <Label for="email">Email address</Label>
-                <Input
-                    id="email"
-                    type="email"
-                    class="mt-1 block w-full"
-                    name="email"
-                    :default-value="user.email"
-                    required
-                    autocomplete="username"
-                    placeholder="Email address"
-                />
-                <InputError class="mt-2" :message="errors.email" />
+                <div class="grid content-start gap-1.5">
+                    <Label for="email">Email address</Label>
+                    <Input
+                        id="email"
+                        type="email"
+                        class="h-10 w-full"
+                        name="email"
+                        :default-value="user.email"
+                        required
+                        autocomplete="username"
+                        placeholder="Email address"
+                    />
+                    <InputError class="mt-2" :message="errors.email" />
+                </div>
             </div>
 
             <div v-if="page.props.mustVerifyEmail && !user.email_verified_at">
-                <p class="-mt-4 text-sm text-muted-foreground">
+                <p class="text-sm text-muted-foreground">
                     Your email address is unverified.
                     <Link
                         :href="send()"
@@ -93,13 +135,13 @@ const user = computed(() => page.props.auth.user);
                 </div>
             </div>
 
-            <div class="flex items-center gap-4">
+            <div class="flex justify-end border-t pt-4">
                 <Button :disabled="processing" data-test="update-profile-button"
-                    >Save</Button
+                    >Save changes</Button
                 >
             </div>
         </Form>
-    </div>
+    </section>
 
     <DeleteUser />
 </template>

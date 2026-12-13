@@ -20,13 +20,12 @@ const props = defineProps<{
     workplace:
         | (Workplace & {
               address: string | null;
-              max_gps_accuracy_meters: number;
               is_active: boolean;
           })
         | null;
+    maxRadius: number;
     defaults: {
         geofence_radius_meters: number;
-        max_gps_accuracy_meters: number;
     } | null;
 }>();
 
@@ -38,10 +37,6 @@ const form = useForm({
     geofence_radius_meters:
         props.workplace?.geofence_radius_meters ??
         props.defaults?.geofence_radius_meters ??
-        100,
-    max_gps_accuracy_meters:
-        props.workplace?.max_gps_accuracy_meters ??
-        props.defaults?.max_gps_accuracy_meters ??
         100,
     is_active: props.workplace?.is_active ?? true,
 });
@@ -171,34 +166,22 @@ function submit(): void {
                         v-model.number="form.geofence_radius_meters"
                         type="number"
                         min="10"
-                        max="10000"
+                        :max="maxRadius"
                         required
                     />
                     <InputError :message="form.errors.geofence_radius_meters" />
-                </div>
-                <div class="grid gap-1.5">
-                    <Label for="max_gps_accuracy_meters"
-                        >Maximum accepted GPS accuracy (meters)</Label
-                    >
-                    <Input
-                        id="max_gps_accuracy_meters"
-                        v-model.number="form.max_gps_accuracy_meters"
-                        type="number"
-                        min="5"
-                        max="5000"
-                        required
-                    />
                     <p class="text-xs text-muted-foreground">
-                        Readings less precise than this are recorded as
-                        UNVERIFIED.
+                        The radius can be up to {{ maxRadius }} m. The GPS
+                        accuracy limit is half the radius, capped at 50 m. Less
+                        precise readings are recorded for review.
                     </p>
-                    <InputError
-                        :message="form.errors.max_gps_accuracy_meters"
-                    />
                 </div>
-                <label class="flex items-center gap-2 text-sm">
-                    <Checkbox v-model="form.is_active" />
-                    Accepting attendance
+                <label v-if="workplace" class="flex items-center gap-2 text-sm">
+                    <Checkbox
+                        :model-value="!form.is_active"
+                        @update:model-value="form.is_active = $event !== true"
+                    />
+                    Archive workplace
                 </label>
                 <Button
                     type="submit"

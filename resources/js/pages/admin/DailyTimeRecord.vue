@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { Form, Head } from '@inertiajs/vue3';
+import DailyTimeRecordTable from '@/components/dtr/DailyTimeRecordTable.vue';
+import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
+import type { DailyTimeRecordDay, Paginated } from '@/types/dtr';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { download, index } from '@/routes/admin/daily-time-record';
@@ -8,26 +11,25 @@ defineOptions({
     layout: { breadcrumbs: [{ title: 'Daily Time Record', href: index() }] },
 });
 
-type Day = {
-    day: number;
-    punches: [string, string, string, string];
-    morning: string | null;
-    afternoon: string | null;
-    fullDay: string | null;
-};
-
 defineProps<{
     employees: { id: number; full_name: string; employee_code: string }[];
-    selection: {
-        employee_id: number;
-        name: string;
+    workplaces: { id: number; name: string }[];
+    canReviewAll: boolean;
+    canDownloadWorkbook: boolean;
+    filters: {
+        employee_id: number | null;
+        workplace_id: number | null;
         date_from: string;
         date_to: string;
-        period: string;
-        rows: Day[];
-    } | null;
+    };
+    reports: Paginated<{
+        id: number;
+        name: string;
+        code: string;
+        rows: DailyTimeRecordDay[];
+    }> | null;
+    period: string;
     certification: string;
-    today: string;
 }>();
 </script>
 
@@ -45,10 +47,16 @@ defineProps<{
                 <select
                     name="employee_id"
                     class="h-9 rounded-md border bg-background px-2"
-                    :value="selection?.employee_id ?? ''"
-                    required
+                    :value="filters.employee_id ?? ''"
+                    :required="!canReviewAll"
                 >
-                    <option value="" disabled>Select an employee</option>
+                    <option value="" :disabled="!canReviewAll">
+                        {{
+                            canReviewAll
+                                ? 'All employees'
+                                : 'Select an employee'
+                        }}
+                    </option>
                     <option
                         v-for="employee in employees"
                         :key="employee.id"
@@ -58,14 +66,29 @@ defineProps<{
                     </option>
                 </select>
             </label>
+            <label v-if="canReviewAll" class="grid gap-1 text-sm">
+                Workplace
+                <select
+                    name="workplace_id"
+                    class="h-9 rounded-md border bg-background px-2"
+                    :value="filters.workplace_id ?? ''"
+                >
+                    <option value="">All workplaces</option>
+                    <option
+                        v-for="workplace in workplaces"
+                        :key="workplace.id"
+                        :value="workplace.id"
+                    >
+                        {{ workplace.name }}
+                    </option>
+                </select>
+            </label>
             <label class="grid gap-1 text-sm">
                 Start date
                 <Input
                     name="date_from"
                     type="date"
-                    :default-value="
-                        selection?.date_from ?? today.slice(0, 8) + '01'
-                    "
+                    :default-value="filters.date_from"
                     required
                 />
             </label>
@@ -74,7 +97,7 @@ defineProps<{
                 <Input
                     name="date_to"
                     type="date"
-                    :default-value="selection?.date_to ?? today"
+                    :default-value="filters.date_to"
                     required
                 />
             </label>
@@ -83,94 +106,75 @@ defineProps<{
                 v-if="Object.keys(errors).length"
                 class="w-full text-sm text-destructive"
             >
-                {{ errors.employee_id || errors.date_from || errors.date_to }}
+                {{
+                    errors.employee_id ||
+                    errors.workplace_id ||
+                    errors.date_from ||
+                    errors.date_to
+                }}
             </p>
         </Form>
 
-        <section v-if="selection" class="space-y-5 rounded-lg border p-4">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="space-y-1">
-                    <p class="text-sm text-muted-foreground">
-                        Civil Service Form No. 48
-                    </p>
-                    <h2 class="text-xl font-semibold">{{ selection.name }}</h2>
-                    <p>{{ selection.period }}</p>
-                </div>
-                <Button as-child variant="outline">
-                    <a
-                        :href="
-                            download.url({
-                                query: {
-                                    employee_id: selection.employee_id,
-                                    date_from: selection.date_from,
-                                    date_to: selection.date_to,
-                                },
-                            })
-                        "
-                        >Download CSV</a
-                    >
-                </Button>
-            </div>
-            <div class="overflow-x-auto">
-                <table
-                    class="w-full min-w-[38rem] border-collapse text-center text-sm [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2"
-                >
-                    <thead class="bg-muted">
-                        <tr>
-                            <th rowspan="2">Day</th>
-                            <th colspan="2" scope="colgroup">A.M.</th>
-                            <th colspan="2" scope="colgroup">P.M.</th>
-                            <th colspan="2" scope="colgroup">Undertime</th>
-                        </tr>
-                        <tr>
-                            <th>Arrival</th>
-                            <th>Departure</th>
-                            <th>Arrival</th>
-                            <th>Departure</th>
-                            <th>Hours</th>
-                            <th>Minutes</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr
-                            v-for="(row, rowIndex) in selection.rows"
-                            :key="rowIndex"
+        <section v-if="reports" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="font-medium">
+                    {{ period }} ? {{ reports.total }}
+                    {{ reports.total === 1 ? 'employee' : 'employees' }}
+                </p>
+                <div v-if="reports.total" class="flex flex-wrap gap-2">
+                    <Button as-child variant="outline">
+                        <a :href="download.url({ query: filters })"
+                            >Download CSV</a
                         >
-                            <th scope="row">{{ row.day }}</th>
-                            <td v-if="row.fullDay" colspan="4">
-                                {{ row.fullDay }}
-                            </td>
-                            <template v-else>
-                                <td v-if="row.morning" colspan="2">
-                                    {{ row.morning }}
-                                </td>
-                                <template v-else
-                                    ><td>{{ row.punches[0] }}</td>
-                                    <td>{{ row.punches[1] }}</td></template
-                                >
-                                <td v-if="row.afternoon" colspan="2">
-                                    {{ row.afternoon }}
-                                </td>
-                                <template v-else
-                                    ><td>{{ row.punches[2] }}</td>
-                                    <td>{{ row.punches[3] }}</td></template
-                                >
-                            </template>
-                            <td></td>
-                            <td></td>
-                        </tr>
-                        <tr>
-                            <th colspan="5" class="text-right">TOTAL</th>
-                            <td></td>
-                            <td></td>
-                        </tr>
-                    </tbody>
-                </table>
+                    </Button>
+                    <Button
+                        v-if="canDownloadWorkbook"
+                        as-child
+                        variant="outline"
+                    >
+                        <a
+                            :href="
+                                download.url({
+                                    query: { ...filters, format: 'xlsx' },
+                                })
+                            "
+                            >Download Form 48 XLSX</a
+                        >
+                    </Button>
+                </div>
             </div>
-            <p class="text-sm">{{ certification }}</p>
-            <p class="text-sm font-medium">{{ selection.name }}</p>
-            <p class="text-sm">Verified as to the prescribed office hours</p>
-            <p class="text-sm">In Charge</p>
+            <p v-if="!reports.total" class="text-sm text-muted-foreground">
+                No employees match these filters.
+            </p>
+            <details
+                v-for="report in reports.data"
+                :key="report.id"
+                :open="!!filters.employee_id"
+                class="space-y-4 rounded-lg border p-4"
+            >
+                <summary class="cursor-pointer font-semibold">
+                    {{ report.name }} ({{ report.code }})
+                </summary>
+                <DailyTimeRecordTable
+                    :rows="report.rows"
+                    :show-full-date="
+                        filters.date_from.slice(0, 7) !==
+                        filters.date_to.slice(0, 7)
+                    "
+                />
+                <p class="text-sm">{{ certification }}</p>
+                <p class="text-sm font-medium">{{ report.name }}</p>
+                <p class="text-sm">
+                    Verified as to the prescribed office hours
+                </p>
+                <p class="text-sm">In Charge</p>
+            </details>
+            <PaginationLinks
+                :links="reports.links"
+                :from="reports.from"
+                :to="reports.to"
+                :total="reports.total"
+            />
         </section>
     </div>
 </template>

@@ -10,10 +10,10 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
+        "ext-gd": "*",
+        "ext-zip": "*",
         "bacon/bacon-qr-code": "^3.1",
-        "google/apiclient": "^2.18",
         "inertiajs/inertia-laravel": "^3.0",
-        "intervention/image": "^4.4",
         "laravel/chisel": "^0.1.0",
         "laravel/fortify": "^1.37.2",
         "laravel/framework": "^13.17",
@@ -97,9 +97,6 @@
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
-        ],
-        "pre-autoload-dump": [
-            "Google\\Task\\Composer::cleanup"
         ]
     },
     "extra": {
@@ -108,10 +105,7 @@
             "installer": {
                 "post-create-project": []
             }
-        },
-        "google/apiclient-services": [
-            "Drive"
-        ]
+        }
     },
     "config": {
         "optimize-autoloader": true,

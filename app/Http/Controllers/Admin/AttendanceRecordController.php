@@ -31,7 +31,7 @@ class AttendanceRecordController extends Controller
         ]);
 
         $records = $this->filteredQuery($filters)
-            ->with(['employee', 'workplace', 'photo'])
+            ->with(['employee', 'workplace'])
             ->latest('recorded_at')
             ->latest('id')
             ->paginate(25)
@@ -48,7 +48,7 @@ class AttendanceRecordController extends Controller
     {
         $user = request()->user();
         abort_unless($user->canAccessWorkplace($attendanceRecord->workplace_id), 404);
-        $attendanceRecord->load(['employee', 'workplace', 'photo', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests']);
+        $attendanceRecord->load(['employee', 'workplace', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests']);
         $paired = $attendanceRecord->pairedTimeIn ?? $attendanceRecord->timeOut;
 
         return Inertia::render('admin/attendance/Show', [

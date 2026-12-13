@@ -87,9 +87,9 @@ class WorkplaceController extends Controller
     {
         return Inertia::render('admin/workplaces/Form', [
             'workplace' => null,
+            'maxRadius' => Workplace::MAX_RADIUS_METERS,
             'defaults' => [
-                'geofence_radius_meters' => config()->integer('dtr.default_geofence_radius_meters'),
-                'max_gps_accuracy_meters' => config()->integer('dtr.default_max_gps_accuracy_meters'),
+                'geofence_radius_meters' => min(config()->integer('dtr.default_geofence_radius_meters'), Workplace::MAX_RADIUS_METERS),
             ],
         ]);
     }
@@ -97,7 +97,10 @@ class WorkplaceController extends Controller
     public function store(WorkplaceRequest $request, AccessCodeService $codes): RedirectResponse
     {
         $workplace = DB::transaction(function () use ($request, $codes) {
-            $workplace = Workplace::create($request->validated());
+            $workplace = Workplace::create(array_replace($request->validated(), [
+                'is_active' => true,
+                'max_gps_accuracy_meters' => Workplace::accuracyLimit($request->integer('geofence_radius_meters')),
+            ]));
             $codes->permanent($workplace, $request->user());
 
             return $workplace;
@@ -113,13 +116,16 @@ class WorkplaceController extends Controller
     {
         return Inertia::render('admin/workplaces/Form', [
             'workplace' => $workplace,
+            'maxRadius' => Workplace::MAX_RADIUS_METERS,
             'defaults' => null,
         ]);
     }
 
     public function update(WorkplaceRequest $request, Workplace $workplace): RedirectResponse
     {
-        $workplace->fill($request->validated());
+        $workplace->fill($request->validated() + [
+            'max_gps_accuracy_meters' => Workplace::accuracyLimit($request->integer('geofence_radius_meters')),
+        ]);
         $changes = $workplace->getDirty();
         $original = array_intersect_key($workplace->getOriginal(), $changes);
         $workplace->save();

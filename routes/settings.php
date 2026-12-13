@@ -1,11 +1,15 @@
 <?php
 
 use App\Http\Controllers\Settings\ProfileController;
+use App\Http\Controllers\Settings\ProfilePictureController;
 use App\Http\Controllers\Settings\SecurityController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('settings/profile/picture/{user}', [ProfilePictureController::class, 'show'])->name('profile.picture.show');
+    Route::post('settings/profile/picture', [ProfilePictureController::class, 'store'])->middleware('throttle:10,1')->name('profile.picture.store');
+    Route::delete('settings/profile/picture', [ProfilePictureController::class, 'destroy'])->name('profile.picture.destroy');
     Route::redirect('settings', '/settings/profile');
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');

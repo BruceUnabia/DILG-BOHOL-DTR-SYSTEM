@@ -4,8 +4,6 @@ namespace App\Providers;
 
 use App\Enums\UserRole;
 use App\Models\User;
-use App\Services\GoogleDrive\DriveApi;
-use App\Services\GoogleDrive\GoogleDriveApi;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -18,10 +16,7 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Register any application services.
      */
-    public function register(): void
-    {
-        $this->app->bind(DriveApi::class, GoogleDriveApi::class);
-    }
+    public function register(): void {}
 
     /**
      * Bootstrap any application services.
@@ -41,6 +36,13 @@ class AppServiceProvider extends ServiceProvider
             && in_array($user->role, [UserRole::HumanResources, UserRole::ProvincialDirector], true));
         Gate::define('office-operations', fn (User $user): bool => $user->is_active
             && ($user->isHumanResources() || ($user->isOfficeAdmin() && $user->workplace_id !== null)));
+
+        Gate::define('view-account-picture', fn (User $viewer, User $subject): bool => $viewer->is_active && (
+            $viewer->id === $subject->id || ($viewer->hasVerifiedEmail() && $viewer->can('admin')
+                && $viewer->canAccessWorkplace($subject->role === UserRole::Employee
+                    ? $subject->employee?->default_workplace_id
+                    : $subject->workplace_id))
+        ));
 
         Gate::define('employee', fn (User $user): bool => $user->is_active
             && $user->role === UserRole::Employee

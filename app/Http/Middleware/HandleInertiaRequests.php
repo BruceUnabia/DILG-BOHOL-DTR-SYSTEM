@@ -35,11 +35,13 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user === null ? null : [...$user->toArray(), 'avatar' => $user->is_active ? $user->avatarUrl() : null],
                 'isAdmin' => $request->user()?->isAdmin() ?? false,
                 'isHumanResources' => $request->user()?->isHumanResources() ?? false,
                 'isOfficeAdmin' => $request->user()?->isOfficeAdmin() ?? false,

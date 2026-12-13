@@ -43,7 +43,7 @@ const effects: Record<string, string> = {
 
 function decide(
     request: CorrectionRequest,
-    decision: 'approve' | 'reject',
+    decision: 'approve' | 'reject' | 'return',
 ): void {
     router.post(
         review.url(request.id),
@@ -76,6 +76,7 @@ const auth = usePage().props.auth;
                 <option value="">All</option>
                 <option value="pending">Pending</option>
                 <option value="endorsed">Awaiting HR</option>
+                <option value="returned">Returned to Admin</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
             </select>
@@ -193,11 +194,17 @@ const auth = usePage().props.auth;
             <p
                 v-if="
                     request.status === 'approved' ||
-                    request.status === 'rejected'
+                    request.status === 'rejected' ||
+                    request.status === 'returned'
                 "
                 class="mt-3 text-sm text-muted-foreground"
             >
-                Reviewed by {{ request.reviewer ?? '—' }} on
+                {{
+                    request.status === 'returned'
+                        ? 'Returned by'
+                        : 'Reviewed by'
+                }}
+                {{ request.reviewer ?? '—' }} on
                 {{ formatDateTime(request.reviewed_at) }}
                 <span v-if="request.review_notes"
                     >— {{ request.review_notes }}</span
@@ -216,14 +223,19 @@ const auth = usePage().props.auth;
 
             <div
                 v-if="
-                    (auth.isOfficeAdmin && request.status === 'pending') ||
+                    (auth.isOfficeAdmin &&
+                        ['pending', 'returned'].includes(request.status)) ||
                     (auth.isHumanResources && request.status === 'endorsed')
                 "
                 class="mt-3 flex flex-wrap gap-2"
             >
                 <Input
                     v-model="notes[request.id]"
-                    placeholder="Note (optional)"
+                    :placeholder="
+                        auth.isHumanResources
+                            ? 'Reason (required to return)'
+                            : 'Note (optional)'
+                    "
                     class="max-w-sm"
                 />
                 <Button

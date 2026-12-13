@@ -15,8 +15,8 @@ class ReviewDecisionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'decision' => ['required', 'in:approve,reject'],
-            'notes' => ['nullable', 'string', 'max:255'],
+            'decision' => ['required', $this->user()->isHumanResources() ? 'in:approve,reject,return' : 'in:approve,reject'],
+            'notes' => ['required_if:decision,return', 'nullable', 'string', 'max:255'],
         ];
     }
 

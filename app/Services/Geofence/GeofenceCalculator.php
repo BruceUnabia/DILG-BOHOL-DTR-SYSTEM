@@ -41,7 +41,7 @@ class GeofenceCalculator
      */
     public function evaluate(Workplace $workplace, LocationReading $reading): GeofenceResult
     {
-        $radius = $workplace->geofence_radius_meters;
+        $radius = min($workplace->geofence_radius_meters, Workplace::MAX_RADIUS_METERS);
 
         if ($reading->latitude === null || $reading->longitude === null) {
             return new GeofenceResult(GeofenceStatus::Unverified, null, $radius);
@@ -54,7 +54,7 @@ class GeofenceCalculator
             $reading->longitude,
         ), 2);
 
-        if ($reading->accuracyMeters === null || $reading->accuracyMeters > $workplace->max_gps_accuracy_meters) {
+        if ($reading->accuracyMeters === null || $reading->accuracyMeters > Workplace::accuracyLimit($radius)) {
             return new GeofenceResult(GeofenceStatus::Unverified, $distance, $radius);
         }
 

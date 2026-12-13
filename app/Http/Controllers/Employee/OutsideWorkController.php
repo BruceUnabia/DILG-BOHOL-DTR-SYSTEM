@@ -4,12 +4,16 @@ namespace App\Http\Controllers\Employee;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\StoreOutsideWorkRequest;
+use App\Http\Requests\Attendance\UpdateOutsideWorkAttachmentsRequest;
 use App\Models\Employee;
+use App\Models\OutsideWorkAttachment;
 use App\Models\OutsideWorkRecord;
+use App\Services\Attendance\OutsideWorkAttachments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OutsideWorkController extends Controller
 {
@@ -19,6 +23,7 @@ class OutsideWorkController extends Controller
 
         return Inertia::render('employee/OutsideWork', [
             'records' => $employee->outsideWorkRecords()
+                ->with('attachments:id,outside_work_record_id,name,size')
                 ->latest('work_date')
                 ->latest('id')
                 ->limit(30)
@@ -32,18 +37,37 @@ class OutsideWorkController extends Controller
                     'location' => $record->location,
                     'remarks' => $record->remarks,
                     'status' => $record->status->value,
+                    'attachments' => $record->attachments->map->only(['id', 'name', 'size'])->values(),
+                    'attachment_version' => OutsideWorkAttachments::version($record->attachments->modelKeys()),
                 ]),
             'today' => today()->toDateString(),
         ]);
     }
 
-    public function store(StoreOutsideWorkRequest $request): RedirectResponse
+    public function store(StoreOutsideWorkRequest $request, OutsideWorkAttachments $attachments): RedirectResponse
     {
-        $this->employee($request)->outsideWorkRecords()->create($request->validated());
+        $attachments->submit($this->employee($request), $request->safe()->except('attachments'), $request->file('attachments', []));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Official Business submitted for review.')]);
 
         return to_route('outside-work.index');
+    }
+
+    public function replaceAttachments(UpdateOutsideWorkAttachmentsRequest $request, OutsideWorkRecord $outsideWork, OutsideWorkAttachments $attachments): RedirectResponse
+    {
+        $employee = $this->employee($request);
+        abort_unless($outsideWork->employee_id === $employee->id, 404);
+        $attachments->replace($employee, $outsideWork, $request->string('attachment_version')->toString(), $request->validated('keep_attachment_ids', []), $request->file('attachments', []));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Supporting files updated.')]);
+
+        return to_route('outside-work.index');
+    }
+
+    public function downloadAttachment(Request $request, OutsideWorkRecord $outsideWork, OutsideWorkAttachment $attachment, OutsideWorkAttachments $attachments): StreamedResponse
+    {
+        abort_unless($outsideWork->employee_id === $this->employee($request)->id, 404);
+
+        return $attachments->download($attachment);
     }
 
     private function employee(Request $request): Employee

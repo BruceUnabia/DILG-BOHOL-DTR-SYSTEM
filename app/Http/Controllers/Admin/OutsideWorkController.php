@@ -7,7 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ReviewDecisionRequest;
 use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\OutsideWorkAttachment;
 use App\Models\OutsideWorkRecord;
+use App\Services\Attendance\OutsideWorkAttachments;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OutsideWorkController extends Controller
 {
@@ -28,6 +31,7 @@ class OutsideWorkController extends Controller
         return Inertia::render('admin/OutsideWork', [
             'records' => OutsideWorkRecord::query()
                 ->with(['employee:id,employee_code,full_name', 'reviewer:id,name', 'endorser:id,name'])
+                ->when($user->isHumanResources() || $user->isOfficeAdmin(), fn (Builder $query) => $query->with('attachments:id,outside_work_record_id,name,size'))
                 ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereHas('employee', fn (Builder $employees) => $employees
                     ->whereNotNull('default_workplace_id')->where('default_workplace_id', $user->workplace_id)))
                 ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
@@ -51,9 +55,20 @@ class OutsideWorkController extends Controller
                     'endorsed_at' => $record->endorsed_at?->toIso8601String(),
                     'endorsement_notes' => $record->endorsement_notes,
                     'created_at' => $record->created_at?->toIso8601String(),
+                    'attachments' => $record->relationLoaded('attachments') ? $record->attachments->map->only(['id', 'name', 'size'])->values() : [],
                 ]),
             'filters' => $filters,
         ]);
+    }
+
+    public function downloadAttachment(Request $request, OutsideWorkRecord $outsideWork, OutsideWorkAttachment $attachment, OutsideWorkAttachments $attachments): StreamedResponse
+    {
+        $workplace = $outsideWork->employee->default_workplace_id;
+        abort_unless($request->user()->canAccessWorkplace($workplace), 404);
+        $response = $attachments->download($attachment);
+        AuditLog::record('outside_work.attachment_downloaded', $attachment, newValues: ['request_id' => $outsideWork->id], workplaceId: $workplace);
+
+        return $response;
     }
 
     public function review(ReviewDecisionRequest $request, OutsideWorkRecord $outsideWork): RedirectResponse
@@ -63,9 +78,10 @@ class OutsideWorkController extends Controller
             $employee = Employee::query()->lockForUpdate()->findOrFail($outsideWork->employee_id);
             abort_unless($reviewer->canAccessWorkplace($employee->default_workplace_id), 404);
             $record = OutsideWorkRecord::query()->lockForUpdate()->findOrFail($outsideWork->id);
-            $expected = $reviewer->isOfficeAdmin() ? RequestStatus::Pending : RequestStatus::Endorsed;
+            $expected = $record->status;
+            $eligible = $reviewer->isOfficeAdmin() ? [RequestStatus::Pending, RequestStatus::Returned] : [RequestStatus::Endorsed];
 
-            if ($record->status !== $expected) {
+            if (! in_array($expected, $eligible, true)) {
                 Inertia::flash('toast', ['type' => 'error', 'message' => __('This request is not awaiting your review.')]);
 
                 return;
@@ -74,10 +90,12 @@ class OutsideWorkController extends Controller
             $endorse = $reviewer->isOfficeAdmin() && $request->approved();
             $status = match (true) {
                 $endorse => RequestStatus::Endorsed,
+                $request->validated('decision') === 'return' => RequestStatus::Returned,
                 $request->approved() => RequestStatus::Approved,
                 default => RequestStatus::Rejected,
             };
-            $notes = $request->input('notes');
+            $notes = $request->validated('notes');
+            $previous = ['status' => $expected->value, 'endorsed_by' => $record->endorsed_by, 'endorsement_notes' => $record->endorsement_notes];
             $record->forceFill([
                 'status' => $status,
                 ...($endorse
@@ -85,7 +103,7 @@ class OutsideWorkController extends Controller
                     : ['reviewed_by' => $reviewer->id, 'reviewed_at' => now(), 'review_notes' => $notes]),
             ])->save();
 
-            AuditLog::record('outside_work.'.$status->value, $record, ['status' => $expected->value], [
+            AuditLog::record('outside_work.'.$status->value, $record, $previous, [
                 'status' => $status->value,
                 'notes' => $notes,
             ]);

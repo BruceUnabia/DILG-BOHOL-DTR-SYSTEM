@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -25,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property RequestStatus $status
  * @property int|null $reviewed_by
  * @property Carbon|null $reviewed_at
+ * @property int|null $endorsed_by
  * @property Carbon|null $endorsed_at
  * @property string|null $endorsement_notes
  * @property string|null $review_notes
@@ -52,6 +54,12 @@ class OutsideWorkRecord extends Model
             'reviewed_at' => 'datetime',
             'endorsed_at' => 'datetime',
         ];
+    }
+
+    /** @return HasMany<OutsideWorkAttachment, $this> */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(OutsideWorkAttachment::class);
     }
 
     public function officialBusinessPeriod(): OfficialBusinessPeriod

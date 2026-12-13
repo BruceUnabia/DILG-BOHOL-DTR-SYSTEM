@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property RequestStatus $status
  * @property int|null $reviewed_by
  * @property Carbon|null $reviewed_at
+ * @property int|null $endorsed_by
  * @property Carbon|null $endorsed_at
  * @property string|null $endorsement_notes
  * @property string|null $review_notes

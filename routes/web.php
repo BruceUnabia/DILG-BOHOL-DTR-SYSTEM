@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Employee\AttendanceController;
-use App\Http\Controllers\Employee\AttendancePhotoController;
 use App\Http\Controllers\Employee\CorrectionRequestController;
 use App\Http\Controllers\Employee\OutsideWorkController;
 use Illuminate\Support\Facades\Route;
@@ -25,10 +24,13 @@ Route::middleware(['auth', 'verified', 'can:employee'])->group(function () {
         ->middleware('throttle:10,1')
         ->name('attendance.store');
     Route::get('attendance/history', [AttendanceController::class, 'history'])->name('attendance.history');
-    Route::post('attendance/{attendanceRecord}/photo', [AttendancePhotoController::class, 'store'])
-        ->middleware('throttle:6,1')
-        ->name('attendance.photo.store');
+    Route::get('attendance/daily-time-record', [AttendanceController::class, 'dailyTimeRecord'])->name('attendance.daily-time-record');
+    Route::get('attendance/daily-time-record/download', [AttendanceController::class, 'downloadDailyTimeRecord'])->name('attendance.download-daily-time-record');
 
+    Route::get('outside-work/{outsideWork}/attachments/{attachment}', [OutsideWorkController::class, 'downloadAttachment'])
+        ->scopeBindings()->name('outside-work.attachments.download');
+    Route::post('outside-work/{outsideWork}/attachments', [OutsideWorkController::class, 'replaceAttachments'])
+        ->middleware('throttle:10,1')->name('outside-work.attachments.replace');
     Route::get('outside-work', [OutsideWorkController::class, 'index'])->name('outside-work.index');
     Route::post('outside-work', [OutsideWorkController::class, 'store'])->name('outside-work.store');
 

@@ -106,11 +106,12 @@ test('approving an incorrect-time correction changes only the effective time and
     $employee = employeeAt();
     $record = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);
     $recordedAt = $record->recorded_at->toDateTimeString();
+    $proposedTime = now()->subHour();
     $correction = CorrectionRequest::factory()->create([
         'employee_id' => $employee->id,
         'attendance_record_id' => $record->id,
         'type' => 'incorrect_attendance',
-        'proposed_time' => now()->subHour(),
+        'proposed_time' => $proposedTime,
     ]);
 
     $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
@@ -125,7 +126,7 @@ test('approving an incorrect-time correction changes only the effective time and
     $log = AuditLog::query()->where('action', 'attendance.adjusted')->sole();
 
     expect($record->recorded_at->toDateTimeString())->toBe($recordedAt)
-        ->and($record->effective_at->toDateTimeString())->toBe(now()->subHour()->toDateTimeString())
+        ->and($record->effective_at->toDateTimeString())->toBe($proposedTime->toDateTimeString())
         ->and($log->old_values['effective_at'])->not->toBe($log->new_values['effective_at']);
 });
 

@@ -68,6 +68,5 @@ test('time-in and time-out require a matching live face before either punch is s
 
     $this->travel(2)->minutes();
     $timeOut = AttendanceRecord::where('type', 'time_out')->sole();
-    $this->post(route('attendance.photo.store', $timeOut), ['photo' => fakeSelfie()], ['Accept' => 'application/json'])
-        ->assertUnprocessable()->assertJsonValidationErrors('photo');
+    $this->postJson('/attendance/'.$timeOut->id.'/photo')->assertNotFound();
 });

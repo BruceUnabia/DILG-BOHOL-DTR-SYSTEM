@@ -58,16 +58,6 @@ class DashboardController extends Controller
             ->limit(8)
             ->get();
 
-        $awaitingPhoto = $employee->attendanceRecords()
-            ->notVoided()
-            ->with('workplace')
-            ->where('type', AttendanceType::TimeOut)
-            ->whereNull('face_verified_at')
-            ->where('recorded_at', '>=', now()->subDay())
-            ->whereDoesntHave('photo')
-            ->latest('recorded_at')
-            ->first();
-
         $scannedCode = $request->query('c');
 
         return [
@@ -81,10 +71,9 @@ class DashboardController extends Controller
             'todayTimeIn' => ($first = $today->firstWhere('type', AttendanceType::TimeIn)) ? AttendanceRecordResource::make($first)->resolve($request) : null,
             'todayTimeOut' => ($last = $today->where('type', AttendanceType::TimeOut)->last()) ? AttendanceRecordResource::make($last)->resolve($request) : null,
             'recent' => AttendanceRecordResource::collection($recent)->resolve($request),
-            'awaitingPhoto' => $awaitingPhoto ? AttendanceRecordResource::make($awaitingPhoto)->resolve($request) : null,
             'pendingRequests' => [
-                'corrections' => $employee->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed])->count(),
-                'outsideWork' => $employee->outsideWorkRecords()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed])->count(),
+                'corrections' => $employee->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->count(),
+                'outsideWork' => $employee->outsideWorkRecords()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->count(),
             ],
             'scannedCode' => is_string($scannedCode) ? $scannedCode : null,
             'serverTime' => now()->toIso8601String(),

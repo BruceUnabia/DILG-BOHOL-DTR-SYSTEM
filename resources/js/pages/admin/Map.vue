@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, Link } from '@inertiajs/vue3';
 import { computed, reactive, watch } from 'vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import GeofenceMap from '@/components/dtr/GeofenceMap.vue';
@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { formatDateTime, formatMeters } from '@/lib/dtr';
 import { map } from '@/routes/admin';
 import { show } from '@/routes/admin/attendance';
+import { show as employeeProfile } from '@/routes/admin/employees';
 import type { AttendanceRecord, Workplace } from '@/types/dtr';
 
 defineOptions({
@@ -178,7 +179,12 @@ function openRecord(id: number): void {
                         </td>
                         <td class="px-3 py-2">
                             {{ record.employee?.employee_code }} ·
-                            {{ record.employee?.full_name }}
+                            <Link
+                                v-if="record.employee"
+                                :href="employeeProfile(record.employee.id)"
+                                class="text-primary underline-offset-4 hover:underline"
+                                >{{ record.employee.full_name }}</Link
+                            >
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap">
                             {{ formatDateTime(record.recorded_at) }}

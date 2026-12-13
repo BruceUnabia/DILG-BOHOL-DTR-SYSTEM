@@ -47,3 +47,10 @@ test('a reading without coordinates is unverified with no distance', function ()
     expect($result->status)->toBe(GeofenceStatus::Unverified)
         ->and($result->distanceMeters)->toBeNull();
 });
+
+test('a previously oversized geofence is evaluated with a 150 meter cap', function () {
+    $workplace = Workplace::factory()->make(['geofence_radius_meters' => 400]);
+    [$latitude, $longitude] = pointNorthOf($workplace, 160);
+    $result = (new GeofenceCalculator)->evaluate($workplace, new LocationReading($latitude, $longitude, 10, LocationSource::Gps));
+    expect($result->status)->toBe(GeofenceStatus::Outside)->and($result->radiusMeters)->toBe(150);
+});

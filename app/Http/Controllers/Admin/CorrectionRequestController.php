@@ -44,9 +44,11 @@ class CorrectionRequestController extends Controller
     public function review(ReviewDecisionRequest $request, CorrectionRequest $correction, ReviewCorrectionRequest $review): RedirectResponse
     {
         try {
-            $request->approved()
-                ? $review->approve($correction, $request->user(), $request->input('notes'))
-                : $review->reject($correction, $request->user(), $request->input('notes'));
+            match ($request->validated('decision')) {
+                'approve' => $review->approve($correction, $request->user(), $request->validated('notes')),
+                'return' => $review->returnToOffice($correction, $request->user(), $request->string('notes')->toString()),
+                default => $review->reject($correction, $request->user(), $request->validated('notes')),
+            };
         } catch (ValidationException $exception) {
             Inertia::flash('toast', ['type' => 'error', 'message' => collect($exception->errors())->flatten()->first()]);
 

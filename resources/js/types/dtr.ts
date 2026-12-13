@@ -7,33 +7,12 @@ export type UploadStatus =
     | 'uploaded'
     | 'failed';
 export type ReviewStatus = 'pending_review' | 'verified' | 'flagged';
-export type RequestStatus = 'pending' | 'endorsed' | 'approved' | 'rejected';
-
-export type AttendancePhoto = {
-    id: number;
-    attendance_record_id: number;
-    original_filename: string;
-    processed_filename: string;
-    mime_type: string;
-    file_size: number;
-    width: number;
-    height: number;
-    sha256: string;
-    received_at: string;
-    upload_status: UploadStatus;
-    upload_status_label: string;
-    review_status: ReviewStatus;
-    review_status_label: string;
-    drive_file_id: string | null;
-    drive_folder_id: string | null;
-    drive_folder_path: string | null;
-    uploaded_at: string | null;
-    upload_attempts: number;
-    last_upload_error?: string | null;
-    drive_web_view_link?: string | null;
-    reviewed_at: string | null;
-    review_notes: string | null;
-};
+export type RequestStatus =
+    | 'pending'
+    | 'endorsed'
+    | 'returned'
+    | 'approved'
+    | 'rejected';
 
 export type AttendanceSummary = {
     id: number;
@@ -62,7 +41,6 @@ export type AttendanceRecord = AttendanceSummary & {
     is_simulated: boolean;
     location_error: string | null;
     void_reason: string | null;
-    photo?: AttendancePhoto | null;
 };
 
 export type CorrectionRequest = {
@@ -127,4 +105,13 @@ export type ResourcePage<T> = {
         current_page: number;
         last_page: number;
     };
+};
+
+export type DailyTimeRecordDay = {
+    day: number;
+    date: string;
+    punches: [string, string, string, string];
+    morning: string | null;
+    afternoon: string | null;
+    fullDay: string | null;
 };

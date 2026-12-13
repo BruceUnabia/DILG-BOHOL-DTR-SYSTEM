@@ -3,85 +3,127 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Attendance\DailyTimeRecordRequest;
+use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\Workplace;
 use App\Services\Attendance\DailyTimeRecord;
+use App\Services\Attendance\Form48Workbook;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DailyTimeRecordController extends Controller
 {
-    public function index(Request $request, DailyTimeRecord $report): Response
+    public function index(DailyTimeRecordRequest $request, DailyTimeRecord $report): Response
     {
-        $employees = $this->employees($request);
-        $selection = $request->filled('employee_id') ? $this->selection($request) : null;
-
-        return Inertia::render('admin/DailyTimeRecord', [
-            'employees' => $employees->orderBy('full_name')->get(['id', 'full_name', 'employee_code']),
-            'selection' => $selection ? [
-                'employee_id' => $selection[0]->id,
-                'name' => $selection[0]->full_name,
-                'date_from' => $selection[1]->toDateString(),
-                'date_to' => $selection[2]->toDateString(),
-                'period' => $report->periodLabel($selection[1], $selection[2]),
-                'rows' => $report->rows(...$selection, workplaceId: $request->user()->isOfficeAdmin() ? $request->user()->workplace_id : null),
-            ] : null,
-            'certification' => DailyTimeRecord::CERTIFICATION,
-            'today' => today()->toDateString(),
-        ]);
-    }
-
-    public function download(Request $request, DailyTimeRecord $report): StreamedResponse
-    {
-        [$employee, $start, $end] = $this->selection($request);
-        $rows = $report->rows($employee, $start, $end, $request->user()->isOfficeAdmin() ? $request->user()->workplace_id : null);
-        $period = $report->periodLabel($start, $end);
-        $filename = sprintf('DTR-%s-%s-to-%s.csv', Str::slug($employee->employee_code), $start->toDateString(), $end->toDateString());
-
-        return response()->streamDownload(function () use ($report, $employee, $period, $rows) {
-            $output = fopen('php://output', 'w');
-            if ($output === false) {
-                throw new RuntimeException('Could not open the DTR CSV stream.');
-            }
-            fwrite($output, "\xEF\xBB\xBF");
-
-            foreach ($report->csv($employee->full_name, $period, $rows) as $row) {
-                fputcsv($output, $row, escape: '');
-            }
-
-            fclose($output);
-        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
-    }
-
-    /** @return array{Employee, CarbonImmutable, CarbonImmutable} */
-    private function selection(Request $request): array
-    {
-        $filters = $request->validate([
-            'employee_id' => ['required', 'integer'],
-            'date_from' => ['required', 'date_format:Y-m-d'],
-            'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
-        ]);
-        $start = CarbonImmutable::parse($filters['date_from']);
-        $end = CarbonImmutable::parse($filters['date_to']);
-
-        if ($start->diffInDays($end) > 30) {
-            throw ValidationException::withMessages(['date_to' => 'Choose a date range of up to 31 days.']);
+        [$employeeId, $workplaceId, $start, $end] = $this->filters($request);
+        $isHr = $request->user()->isHumanResources();
+        $canReviewAll = ! $request->user()->isOfficeAdmin();
+        $employees = $this->employees($request, $workplaceId);
+        $reports = $employeeId === null && ! $canReviewAll ? null : (clone $employees)
+            ->when($employeeId, fn (Builder $query) => $query->whereKey($employeeId))
+            ->orderBy('full_name')->orderBy('id')->paginate(10)->withQueryString();
+        if ($reports !== null) {
+            $rows = $report->employeeRows($reports->getCollection(), $start, $end, $workplaceId);
+            $reports->setCollection(collect($rows)->map(fn (array $result) => [
+                'id' => $result[0]->id,
+                'name' => $result[0]->full_name,
+                'code' => $result[0]->employee_code,
+                'rows' => $result[1],
+            ]));
         }
 
-        return [$this->employees($request)->whereKey($filters['employee_id'])->firstOrFail(), $start, $end];
+        return Inertia::render('admin/DailyTimeRecord', [
+            'employees' => $this->employees($request, $request->user()->isOfficeAdmin() ? $workplaceId : null)
+                ->orderBy('full_name')->get(['id', 'full_name', 'employee_code']),
+            'workplaces' => $canReviewAll ? Workplace::query()->orderBy('name')->get(['id', 'name']) : [],
+            'canReviewAll' => $canReviewAll,
+            'canDownloadWorkbook' => $isHr,
+            'filters' => [
+                'employee_id' => $employeeId,
+                'workplace_id' => $canReviewAll ? $workplaceId : null,
+                'date_from' => $start->toDateString(),
+                'date_to' => $end->toDateString(),
+            ],
+            'reports' => $reports,
+            'period' => $report->periodLabel($start, $end),
+            'certification' => DailyTimeRecord::CERTIFICATION,
+        ]);
+    }
+
+    public function download(DailyTimeRecordRequest $request, DailyTimeRecord $report, Form48Workbook $workbook): StreamedResponse|BinaryFileResponse
+    {
+        [$employeeId, $workplaceId, $start, $end] = $this->filters($request);
+        $format = $request->validate(['format' => ['nullable', Rule::in(['csv', 'xlsx'])]])['format'] ?? 'csv';
+        abort_if($format === 'xlsx' && ! $request->user()->isHumanResources(), 403);
+        if ($employeeId === null && $request->user()->isOfficeAdmin()) {
+            throw ValidationException::withMessages(['employee_id' => 'Choose an employee.']);
+        }
+
+        $employees = $this->employees($request, $workplaceId)->with('defaultWorkplace:id,name')->orderBy('id');
+        $employee = $employeeId === null ? null : (clone $employees)->findOrFail($employeeId);
+        $period = $report->periodLabel($start, $end);
+        $filename = sprintf('DTR-%s-%s-to-%s.%s', $employee ? Str::slug($employee->employee_code) : 'all', $start->toDateString(), $end->toDateString(), $format);
+        $headers = ['Cache-Control' => 'private, no-store'];
+        $selection = $employee === null ? $employees->lazyById(100) : [$employee];
+
+        if ($format === 'xlsx') {
+            $path = $workbook->create($selection, $report, $start, $end, $workplaceId);
+            $response = response()->download($path, $filename, $headers + [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])->deleteFileAfterSend(true);
+        } else {
+            $records = $employee === null
+                ? $report->consolidatedCsv($selection, $start, $end, $workplaceId)
+                : $report->csv($employee->full_name, $period, $report->rows($employee, $start, $end, $workplaceId));
+            $response = $report->downloadCsv($records, $filename);
+        }
+
+        AuditLog::record('dtr.exported', $employee, newValues: [
+            'format' => $format,
+            'employee_id' => $employeeId,
+            'workplace_id' => $workplaceId,
+            'date_from' => $start->toDateString(),
+            'date_to' => $end->toDateString(),
+        ], workplaceId: $workplaceId);
+
+        return $response;
+    }
+
+    /** @return array{?int, ?int, CarbonImmutable, CarbonImmutable} */
+    private function filters(DailyTimeRecordRequest $request): array
+    {
+        $filters = $request->validate([
+            'employee_id' => ['nullable', 'integer'],
+            'workplace_id' => ['nullable', 'integer', 'exists:workplaces,id'],
+        ]);
+
+        [$start, $end] = $request->dateRange(includeRestOfMonth: ! $request->user()->isOfficeAdmin());
+
+        $workplaceId = $request->user()->isOfficeAdmin() ? $request->user()->workplace_id : ($request->integer('workplace_id') ?: null);
+        $employeeId = isset($filters['employee_id']) ? (int) $filters['employee_id'] : null;
+        if ($employeeId !== null) {
+            if (! $request->user()->isOfficeAdmin() && ! $this->employees($request, $workplaceId)->whereKey($employeeId)->exists()) {
+                throw ValidationException::withMessages(['employee_id' => 'Choose an employee assigned to the selected workplace.']);
+            }
+            $this->employees($request, $workplaceId)->whereKey($employeeId)->firstOrFail();
+        }
+
+        return [$employeeId, $workplaceId, $start, $end];
     }
 
     /** @return Builder<Employee> */
-    private function employees(Request $request): Builder
+    private function employees(Request $request, ?int $workplaceId): Builder
     {
-        $user = $request->user();
-
-        return Employee::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('default_workplace_id', $user->workplace_id));
+        return Employee::query()->when($workplaceId !== null || $request->user()->isOfficeAdmin(),
+            fn (Builder $query) => $query->whereNotNull('default_workplace_id')->where('default_workplace_id', $workplaceId));
     }
 }

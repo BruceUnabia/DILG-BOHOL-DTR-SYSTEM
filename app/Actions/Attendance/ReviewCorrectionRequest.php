@@ -32,13 +32,14 @@ class ReviewCorrectionRequest
             $this->lockForReview($correction, $reviewer);
 
             if ($reviewer->isOfficeAdmin()) {
+                $previous = $correction->status;
                 $correction->forceFill([
                     'status' => RequestStatus::Endorsed,
                     'endorsed_by' => $reviewer->id,
                     'endorsed_at' => now(),
                     'endorsement_notes' => $notes,
                 ])->save();
-                AuditLog::record('correction.endorsed', $correction, null, ['notes' => $notes]);
+                AuditLog::record('correction.endorsed', $correction, ['status' => $previous->value], ['status' => RequestStatus::Endorsed->value, 'notes' => $notes]);
 
                 return $correction;
             }
@@ -80,6 +81,28 @@ class ReviewCorrectionRequest
             ])->save();
 
             AuditLog::record('correction.rejected', $correction, null, ['notes' => $notes]);
+
+            return $correction;
+        });
+    }
+
+    public function returnToOffice(CorrectionRequest $correction, User $reviewer, string $reason): CorrectionRequest
+    {
+        abort_unless($reviewer->isHumanResources(), 403);
+
+        return DB::transaction(function () use ($correction, $reviewer, $reason) {
+            $this->lockForReview($correction, $reviewer);
+            $correction->forceFill([
+                'status' => RequestStatus::Returned,
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+                'review_notes' => $reason,
+            ])->save();
+            AuditLog::record('correction.returned', $correction, [
+                'status' => RequestStatus::Endorsed->value,
+                'endorsed_by' => $correction->endorsed_by,
+                'endorsement_notes' => $correction->endorsement_notes,
+            ], ['status' => RequestStatus::Returned->value, 'notes' => $reason]);
 
             return $correction;
         });
@@ -219,10 +242,12 @@ class ReviewCorrectionRequest
             abort_unless($reviewer->canAccessWorkplace($current->attendanceRecord?->workplace_id), 404);
         }
 
-        $expected = $reviewer->isOfficeAdmin() ? RequestStatus::Pending : RequestStatus::Endorsed;
+        $eligible = $reviewer->isOfficeAdmin() ? [RequestStatus::Pending, RequestStatus::Returned] : [RequestStatus::Endorsed];
 
-        if ($current->status !== $expected) {
+        if (! in_array($current->status, $eligible, true)) {
             throw ValidationException::withMessages(['correction' => 'This request is not awaiting your review.']);
         }
+
+        $correction->setRawAttributes($current->getAttributes(), true);
     }
 }

@@ -35,15 +35,4 @@ return [
         ],
     ],
 
-    'google_drive' => [
-        'client_id' => env('GOOGLE_DRIVE_CLIENT_ID'),
-        'client_secret' => env('GOOGLE_DRIVE_CLIENT_SECRET'),
-        'redirect_uri' => env('GOOGLE_DRIVE_REDIRECT_URI'),
-        'refresh_token' => env('GOOGLE_DRIVE_REFRESH_TOKEN'),
-        'root_folder_id' => env('GOOGLE_DRIVE_ROOT_FOLDER_ID'),
-        'root_folder_name' => env('GOOGLE_DRIVE_ROOT_FOLDER_NAME', 'DTR_Verification_Photos'),
-        // drive.file: the app can only see files and folders it created itself.
-        'scopes' => ['https://www.googleapis.com/auth/drive.file'],
-    ],
-
 ];

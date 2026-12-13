@@ -43,7 +43,7 @@ const previewFailed = ref(false);
                     </h1>
                     <StatusBadge
                         :tone="workplace.is_active ? 'green' : 'gray'"
-                        :label="workplace.is_active ? 'Active' : 'Inactive'"
+                        :label="workplace.is_active ? 'Active' : 'Archived'"
                     />
                 </div>
                 <p

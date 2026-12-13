@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Models\Workplace;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -19,8 +20,7 @@ class WorkplaceRequest extends FormRequest
             'address' => ['nullable', 'string', 'max:255'],
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
-            'geofence_radius_meters' => ['required', 'integer', 'min:10', 'max:10000'],
-            'max_gps_accuracy_meters' => ['required', 'integer', 'min:5', 'max:5000'],
+            'geofence_radius_meters' => ['required', 'integer', 'min:10', 'max:'.Workplace::MAX_RADIUS_METERS],
             'is_active' => ['boolean'],
         ];
     }

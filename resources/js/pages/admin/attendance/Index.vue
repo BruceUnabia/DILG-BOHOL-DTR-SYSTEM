@@ -4,11 +4,11 @@ import { watchDebounced } from '@vueuse/core';
 import { reactive } from 'vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
-import UploadStatusBadge from '@/components/dtr/UploadStatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDateTime, formatMeters } from '@/lib/dtr';
 import { index, show } from '@/routes/admin/attendance';
+import { show as employeeProfile } from '@/routes/admin/employees';
 import type { AttendanceRecord, ResourcePage } from '@/types/dtr';
 
 defineOptions({
@@ -154,13 +154,12 @@ const selectClass =
                         <th class="px-3 py-2 text-right font-medium">
                             GPS accuracy
                         </th>
-                        <th class="px-3 py-2 font-medium">Photo</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y">
                     <tr v-if="records.data.length === 0">
                         <td
-                            colspan="9"
+                            colspan="8"
                             class="px-3 py-8 text-center text-muted-foreground"
                         >
                             No records match these filters.
@@ -198,7 +197,14 @@ const selectClass =
                             </div>
                         </td>
                         <td class="px-3 py-2">
-                            <div>{{ record.employee?.full_name }}</div>
+                            <div>
+                                <Link
+                                    v-if="record.employee"
+                                    :href="employeeProfile(record.employee.id)"
+                                    class="text-primary underline-offset-4 hover:underline"
+                                    >{{ record.employee.full_name }}</Link
+                                >
+                            </div>
                             <div class="text-xs text-muted-foreground">
                                 {{ record.employee?.employee_code }}
                             </div>
@@ -232,12 +238,6 @@ const selectClass =
                                     ? `±${Math.round(record.gps_accuracy_meters)} m`
                                     : '—'
                             }}
-                        </td>
-                        <td class="px-3 py-2">
-                            <UploadStatusBadge
-                                v-if="record.type === 'time_out'"
-                                :status="record.photo?.upload_status"
-                            />
                         </td>
                     </tr>
                 </tbody>

@@ -166,13 +166,11 @@ dataset('admin pages', [
     'dashboard' => ['admin.dashboard', [], 'admin/Dashboard'],
     'attendance' => ['admin.attendance.index', [], 'admin/attendance/Index'],
     'map' => ['admin.map', [], 'admin/Map'],
-    'photos' => ['admin.photos.index', [], 'admin/photos/Index'],
     'access codes' => ['admin.access-codes.index', [], 'admin/access-codes/Index'],
     'workplaces' => ['admin.workplaces.index', [], 'admin/workplaces/Index'],
     'new workplace' => ['admin.workplaces.create', [], 'admin/workplaces/Form'],
     'employees' => ['admin.employees.index', [], 'admin/employees/Index'],
     'new employee' => ['admin.employees.create', [], 'admin/employees/Form'],
-    'google drive' => ['admin.google-drive.show', [], 'admin/GoogleDrive'],
     'outside work' => ['admin.outside-work.index', [], 'admin/OutsideWork'],
     'corrections' => ['admin.corrections.index', [], 'admin/Corrections'],
     'audit log' => ['admin.audit-logs.index', [], 'admin/AuditLogs'],
@@ -195,7 +193,7 @@ test('admin pages are forbidden to employees', function (string $routeName, arra
         ->assertForbidden();
 })->with('admin pages');
 
-test('the attendance detail page shows the record and its photo', function () {
+test('the attendance detail page does not expose archived attendance photos', function () {
     $photo = AttendancePhoto::factory()->create();
 
     $this->actingAs(User::factory()->humanResources()->create())
@@ -204,7 +202,7 @@ test('the attendance detail page shows the record and its photo', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('admin/attendance/Show')
             ->where('record.id', $photo->attendance_record_id)
-            ->where('record.photo.id', $photo->id));
+            ->missing('record.photo'));
 });
 
 test('the temporary access code page provides the manual code and its status', function () {

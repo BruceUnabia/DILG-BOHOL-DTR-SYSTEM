@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
 use App\Models\OutsideWorkRecord;
+use App\Models\User;
+use App\Models\Workplace;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -16,15 +21,44 @@ class AuditLogController extends Controller
     public function index(Request $request): Response
     {
         abort_if($request->user()->isOfficeAdmin(), 403);
+        $hr = $request->user()->isHumanResources();
+        $filters = $hr ? $request->validate([
+            'actor_role' => ['nullable', Rule::in(['all', ...array_column(UserRole::cases(), 'value')])],
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'workplace_id' => ['nullable', 'integer', 'exists:workplaces,id'],
+            'action' => ['nullable', 'string', 'max:100'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]) + ['actor_role' => UserRole::Admin->value] : [];
+        if ($hr) {
+            $filters['actor_role'] ??= UserRole::Admin->value;
+        }
+        $query = AuditLog::query();
+        if ($hr) {
+            $query->when($filters['actor_role'] !== 'all', fn (Builder $logs) => $logs->where(fn (Builder $role) => $role
+                ->where('actor_role', $filters['actor_role'])
+                ->orWhere(fn (Builder $legacy) => $legacy->whereNull('actor_role')
+                    ->whereHas('user', fn (Builder $user) => $user->where('role', $filters['actor_role'])))))
+                ->when($filters['user_id'] ?? null, fn (Builder $logs, int|string $id) => $logs->where('user_id', $id))
+                ->when($filters['workplace_id'] ?? null, fn (Builder $logs, int|string $id) => $logs->where(fn (Builder $workplace) => $workplace
+                    ->where('workplace_id', $id)
+                    ->orWhere(fn (Builder $legacy) => $legacy->whereNull('actor_role')
+                        ->whereHas('user', fn (Builder $user) => $user->where('workplace_id', $id)))))
+                ->when($filters['action'] ?? null, fn (Builder $logs, string $action) => $logs->where('action', $action))
+                ->when($filters['date_from'] ?? null, fn (Builder $logs, string $from) => $logs->whereDate('created_at', '>=', $from))
+                ->when($filters['date_to'] ?? null, fn (Builder $logs, string $to) => $logs->whereDate('created_at', '<=', $to));
+        } else {
+            $query->whereIn('auditable_type', [AttendanceRecord::class, CorrectionRequest::class, OutsideWorkRecord::class])
+                ->where('action', '!=', 'dtr.exported');
+        }
 
         return Inertia::render('admin/AuditLogs', [
-            'logs' => AuditLog::query()
-                ->when(! $request->user()->isHumanResources(), fn ($query) => $query->whereIn('auditable_type', [
-                    AttendanceRecord::class, CorrectionRequest::class, OutsideWorkRecord::class,
-                ]))
-                ->with('user:id,name')
-                ->latest('id')
-                ->paginate(50)
+            'filters' => $hr ? $filters : null,
+            'actors' => $hr ? User::query()->whereIn('id', AuditLog::query()->select('user_id'))->orderBy('name')->get(['id', 'name']) : [],
+            'workplaces' => $hr ? Workplace::query()->orderBy('name')->get(['id', 'name']) : [],
+            'actions' => $hr ? AuditLog::query()->distinct()->orderBy('action')->pluck('action') : [],
+            'logs' => $query->with('user:id,name')
+                ->latest('id')->paginate(50)->withQueryString()
                 ->through(fn (AuditLog $log) => [
                     'id' => $log->id,
                     'action' => $log->action,

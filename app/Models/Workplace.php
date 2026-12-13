@@ -24,6 +24,13 @@ use Illuminate\Support\Carbon;
 #[Fillable(['name', 'address', 'latitude', 'longitude', 'geofence_radius_meters', 'max_gps_accuracy_meters', 'is_active'])]
 class Workplace extends Model
 {
+    public const MAX_RADIUS_METERS = 150;
+
+    public static function accuracyLimit(int $radiusMeters): int
+    {
+        return min(50, max(5, intdiv($radiusMeters, 2)));
+    }
+
     /** @use HasFactory<WorkplaceFactory> */
     use HasFactory;
 

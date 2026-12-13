@@ -5,10 +5,8 @@ import {
     Building2,
     ClipboardCheck,
     ClipboardPen,
-    HardDrive,
     History,
     House,
-    Images,
     LayoutGrid,
     ListChecks,
     Map as MapIcon,
@@ -37,11 +35,12 @@ import { index as auditLogs } from '@/routes/admin/audit-logs';
 import { index as adminCorrections } from '@/routes/admin/corrections';
 import { index as dailyTimeRecord } from '@/routes/admin/daily-time-record';
 import { index as employees } from '@/routes/admin/employees';
-import { show as googleDrive } from '@/routes/admin/google-drive';
 import { index as adminOutsideWork } from '@/routes/admin/outside-work';
-import { index as photos } from '@/routes/admin/photos';
 import { index as workplaces } from '@/routes/admin/workplaces';
-import { history } from '@/routes/attendance';
+import {
+    dailyTimeRecord as myDailyTimeRecord,
+    history,
+} from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 import type { NavItem } from '@/types';
@@ -55,23 +54,12 @@ const monitoringItems = computed<NavItem[]>(() => [
     { title: 'Dashboard', href: adminDashboard(), icon: LayoutGrid },
     { title: 'Attendance', href: attendance(), icon: ListChecks },
     { title: 'Geofence Map', href: adminMap(), icon: MapIcon },
-    ...(isHumanResources.value
-        ? [{ title: 'Drive Uploads', href: photos(), icon: Images }]
-        : []),
 ]);
 
 const requestItems = computed<NavItem[]>(() => [
     { title: 'Corrections', href: adminCorrections(), icon: ClipboardCheck },
     { title: 'Official Business', href: adminOutsideWork(), icon: Briefcase },
-    ...(isHumanResources.value || isOfficeAdmin.value
-        ? [
-              {
-                  title: 'Daily Time Record',
-                  href: dailyTimeRecord(),
-                  icon: ScrollText,
-              },
-          ]
-        : []),
+    { title: 'Daily Time Record', href: dailyTimeRecord(), icon: ScrollText },
 ]);
 
 const setupItems = computed<NavItem[]>(() => [
@@ -81,12 +69,7 @@ const setupItems = computed<NavItem[]>(() => [
               { title: 'Workplaces', href: workplaces(), icon: Building2 },
           ]
         : []),
-    ...(isHumanResources.value
-        ? [
-              { title: 'Accounts', href: employees(), icon: Users },
-              { title: 'Google Drive', href: googleDrive(), icon: HardDrive },
-          ]
-        : []),
+    { title: 'Accounts', href: employees(), icon: Users },
     ...(!isOfficeAdmin.value
         ? [{ title: 'Audit Log', href: auditLogs(), icon: ScrollText }]
         : []),
@@ -95,6 +78,7 @@ const setupItems = computed<NavItem[]>(() => [
 const employeeItems: NavItem[] = [
     { title: 'Attendance', href: dashboard(), icon: House },
     { title: 'History', href: history(), icon: History },
+    { title: 'Daily Time Record', href: myDailyTimeRecord(), icon: ScrollText },
     { title: 'Official Business', href: outsideWork(), icon: Briefcase },
     { title: 'Corrections', href: corrections(), icon: ClipboardPen },
 ];

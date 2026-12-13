@@ -34,7 +34,6 @@ import {
 } from '@/lib/dtr';
 import { dashboard } from '@/routes';
 import { access, store } from '@/routes/attendance';
-import { store as storePhoto } from '@/routes/attendance/photo';
 import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 import type { AttendanceSummary, AttendanceTypeValue } from '@/types/dtr';
@@ -50,7 +49,6 @@ type Props = {
     todayTimeIn: AttendanceSummary | null;
     todayTimeOut: AttendanceSummary | null;
     recent: AttendanceSummary[];
-    awaitingPhoto: AttendanceSummary | null;
     pendingRequests: { corrections: number; outsideWork: number };
     scannedCode: string | null;
     serverTime: string;
@@ -66,8 +64,6 @@ type Step =
     | 'face-turn'
     | 'submitting'
     | 'done'
-    | 'selfie'
-    | 'photo-done'
     | 'error';
 
 const dialogOpen = ref(false);
@@ -77,7 +73,6 @@ const workplaceName = ref<string | null>(null);
 const manualCode = ref('');
 const flowError = ref<string | null>(null);
 const recorded = ref<AttendanceSummary | null>(null);
-const photoTarget = ref<AttendanceSummary | null>(null);
 const locationNote = ref<string | null>(null);
 const faceTurn = ref<'left' | 'right' | null>(null);
 
@@ -110,10 +105,6 @@ const attendanceHttp = useHttp<
     face_capture: null,
     face_followup: null,
 });
-const photoHttp = useHttp<{ photo: File | null }, { data: { id: number } }>({
-    photo: null,
-});
-
 const isTimedIn = computed(() => props.openTimeIn !== null);
 const actionLabel = computed(() =>
     actionType.value === 'time_in' ? 'Time In' : 'Time Out',
@@ -247,47 +238,13 @@ async function recordAttendance(followup: File | null = null): Promise<void> {
         }
 
         recorded.value = response.data;
-
-        if (
-            !props.faceVerificationRequired &&
-            response.data.type === 'time_out'
-        ) {
-            photoTarget.value = response.data;
-            step.value = 'selfie';
-        } else {
-            step.value = 'done';
-        }
+        step.value = 'done';
     } catch (exception) {
         flowError.value = requestErrorMessage(exception);
         step.value = 'error';
-    }
-}
-
-function openSelfieFor(record: AttendanceSummary): void {
-    photoTarget.value = record;
-    recorded.value = null;
-    photoHttp.clearErrors();
-    step.value = 'selfie';
-    dialogOpen.value = true;
-}
-
-async function uploadSelfie(file: File): Promise<void> {
-    if (!photoTarget.value) {
-        return;
-    }
-
-    photoHttp.photo = file;
-
-    try {
-        const response = await photoHttp.post(
-            storePhoto.url(photoTarget.value.id),
-        );
-
-        if (response) {
-            step.value = 'photo-done';
-        }
-    } catch (exception) {
-        photoHttp.setError('photo', requestErrorMessage(exception));
+    } finally {
+        attendanceHttp.face_capture = null;
+        attendanceHttp.face_followup = null;
     }
 }
 
@@ -297,14 +254,10 @@ function closeFlow(): void {
 
 watch(dialogOpen, (open) => {
     if (!open && step.value !== 'scan') {
+        attendanceHttp.face_capture = null;
+        attendanceHttp.face_followup = null;
         router.reload({
-            only: [
-                'openTimeIn',
-                'todayTimeIn',
-                'todayTimeOut',
-                'recent',
-                'awaitingPhoto',
-            ],
+            only: ['openTimeIn', 'todayTimeIn', 'todayTimeOut', 'recent'],
         });
     }
 });
@@ -378,24 +331,6 @@ onMounted(() => {
                     }}
                 </p>
             </div>
-        </section>
-
-        <!-- Photo still needed -->
-        <section
-            v-if="awaitingPhoto"
-            class="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-500/10"
-        >
-            <Camera
-                class="size-5 shrink-0 text-amber-700 dark:text-amber-300"
-            />
-            <p class="flex-1 text-sm">
-                Verification selfie needed for
-                <strong>{{ awaitingPhoto.transaction_number }}</strong
-                >.
-            </p>
-            <Button size="sm" @click="openSelfieFor(awaitingPhoto)"
-                >Take selfie</Button
-            >
         </section>
 
         <!-- Main action -->
@@ -477,13 +412,7 @@ onMounted(() => {
                 @interact-outside="(event: Event) => event.preventDefault()"
             >
                 <DialogHeader>
-                    <DialogTitle>
-                        <template
-                            v-if="step === 'selfie' || step === 'photo-done'"
-                            >Verification photo</template
-                        >
-                        <template v-else>{{ actionLabel }}</template>
-                    </DialogTitle>
+                    <DialogTitle>{{ actionLabel }}</DialogTitle>
                     <DialogDescription>
                         <template v-if="step === 'scan'"
                             >Scan the workplace QR code to continue.</template
@@ -496,11 +425,6 @@ onMounted(() => {
                             Code accepted for
                             <strong>{{ workplaceName }}</strong
                             >.
-                        </template>
-                        <template v-else-if="step === 'selfie'">
-                            Take a selfie for
-                            {{ photoTarget?.transaction_number }}. It is stamped
-                            with server time.
                         </template>
                     </DialogDescription>
                 </DialogHeader>
@@ -620,40 +544,6 @@ onMounted(() => {
                         <dt class="text-muted-foreground">Workplace</dt>
                         <dd>{{ recorded.workplace?.name }}</dd>
                     </dl>
-                    <Button class="h-12 w-full" @click="closeFlow">Done</Button>
-                </div>
-
-                <div v-else-if="step === 'selfie'" class="space-y-3">
-                    <p
-                        v-if="recorded"
-                        class="rounded-lg bg-muted/60 p-3 text-sm"
-                    >
-                        {{ recorded.type_label }} recorded at
-                        {{ formatTime(recorded.recorded_at) }}.
-                        {{ recorded.transaction_number }} ·
-                        {{ recorded.workplace?.name }}
-                    </p>
-                    <SelfieCamera
-                        :busy="photoHttp.processing"
-                        @captured="uploadSelfie"
-                    />
-                    <p
-                        v-if="photoHttp.errors.photo"
-                        class="text-sm text-destructive"
-                    >
-                        {{ photoHttp.errors.photo }}
-                    </p>
-                    <Button variant="ghost" class="w-full" @click="closeFlow"
-                        >Skip for now</Button
-                    >
-                </div>
-
-                <div
-                    v-else-if="step === 'photo-done'"
-                    class="space-y-4 text-center"
-                >
-                    <CheckCircle2 class="mx-auto size-12 text-emerald-600" />
-                    <p class="text-lg font-semibold">Photo received</p>
                     <Button class="h-12 w-full" @click="closeFlow">Done</Button>
                 </div>
 

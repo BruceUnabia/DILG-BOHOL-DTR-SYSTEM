@@ -53,11 +53,6 @@ class AttendanceRecordResource extends JsonResource
                 'employee_code' => $this->employee->employee_code,
                 'full_name' => $this->employee->full_name,
             ]),
-            // Resolved inline so the photo is a plain object in both JSON responses and Inertia props.
-            'photo' => $this->when(
-                $user?->can('hr') === true,
-                fn () => $this->whenLoaded('photo', fn () => $this->photo ? AttendancePhotoResource::make($this->photo)->resolve($request) : null),
-            ),
             'has_time_out' => $this->whenLoaded('timeOut', fn () => $this->timeOut !== null && ! $this->timeOut->isVoided()),
         ];
     }
