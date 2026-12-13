@@ -35,7 +35,6 @@ class OutsideWorkController extends Controller
                     'work_date' => $record->work_date->toDateString(),
                     'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
-                    'remarks' => $record->remarks,
                     'status' => $record->status->value,
                     'attachments' => $record->attachments->map->only(['id', 'name', 'size'])->values(),
                     'attachment_version' => OutsideWorkAttachments::version($record->attachments->modelKeys()),

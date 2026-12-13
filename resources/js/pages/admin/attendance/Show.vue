@@ -75,14 +75,14 @@ const mapPoints = computed(() =>
                 <h1 class="text-xl font-semibold tracking-tight">
                     {{ record.transaction_number }} — {{ record.type_label }}
                 </h1>
-                <p v-if="record.voided_at" class="text-sm text-red-600">
+                <p
+                    v-if="record.voided_at"
+                    class="text-sm text-red-700 dark:text-red-300"
+                >
                     Voided: {{ record.void_reason }}
                 </p>
             </div>
-            <GeofenceBadge
-                :status="record.geofence_status"
-                :simulated="record.is_simulated"
-            />
+            <GeofenceBadge :status="record.geofence_status" />
         </div>
 
         <div class="grid gap-4 lg:grid-cols-2">

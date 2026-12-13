@@ -30,15 +30,15 @@ defineOptions({
 });
 
 const { getInitials } = useInitials();
-const employment = computed(() => [
-    ...(props.profile.employee_code
+const employment = computed(() =>
+    props.profile.employee_code
         ? [
               { label: 'Employee code', value: props.profile.employee_code },
               { label: 'Position', value: props.profile.position },
               { label: 'Department', value: props.profile.department },
           ]
-        : []),
-]);
+        : [],
+);
 </script>
 
 <template>
@@ -56,7 +56,7 @@ const employment = computed(() => [
         >
             <ArrowLeft class="size-4" /> Back to accounts
         </Link>
-        <section class="overflow-hidden rounded-2xl border bg-card">
+        <section class="overflow-hidden rounded-xl border bg-card">
             <header
                 class="flex flex-wrap items-center justify-between gap-4 border-b px-5 py-4 sm:px-7"
             >
@@ -94,7 +94,7 @@ const employment = computed(() => [
                 >
                     <div class="flex flex-col items-center gap-2">
                         <Avatar
-                            class="size-36 overflow-hidden rounded-full border-2 border-dashed bg-muted sm:size-40"
+                            class="size-24 overflow-hidden rounded-full border bg-secondary sm:size-32"
                         >
                             <AvatarImage
                                 v-if="profile.picture"

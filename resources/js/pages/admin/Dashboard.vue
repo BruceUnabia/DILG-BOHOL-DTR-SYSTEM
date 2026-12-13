@@ -211,7 +211,6 @@ const todayQuery = { date_from: today, date_to: today };
                                 <div class="flex items-center gap-2">
                                     <GeofenceBadge
                                         :status="record.geofence_status"
-                                        :simulated="record.is_simulated"
                                     />
                                     <span
                                         class="text-xs text-muted-foreground"

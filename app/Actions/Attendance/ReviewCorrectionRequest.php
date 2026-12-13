@@ -128,7 +128,12 @@ class ReviewCorrectionRequest
             throw ValidationException::withMessages(['correction' => 'That time-in already has a time-out.']);
         }
 
-        return $this->createCorrectionRecord($correction, AttendanceType::TimeOut, $this->requireTime($correction->proposed_time), $timeIn);
+        $end = $this->requireTime($correction->proposed_time);
+        if (! $end->isSameDay($timeIn->effective_at) || $end->lte($timeIn->effective_at)) {
+            throw ValidationException::withMessages(['correction' => 'Time-out must follow time-in on the same workday.']);
+        }
+
+        return $this->createCorrectionRecord($correction, AttendanceType::TimeOut, $end, $timeIn);
     }
 
     private function adjustTime(CorrectionRequest $correction): AttendanceRecord

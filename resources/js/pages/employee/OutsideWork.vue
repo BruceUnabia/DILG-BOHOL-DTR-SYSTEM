@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form, Head } from '@inertiajs/vue3';
+import { useOnline } from '@vueuse/core';
 import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -10,6 +11,8 @@ import { store } from '@/routes/outside-work';
 import { download, replace } from '@/routes/outside-work/attachments';
 import type { RequestStatus } from '@/types/dtr';
 
+const online = useOnline();
+
 defineProps<{
     records: {
         id: number;
@@ -18,7 +21,6 @@ defineProps<{
         work_date: string;
         period: string;
         location: string;
-        remarks: string | null;
         status: RequestStatus;
         attachments: { id: number; name: string; size: number }[];
         attachment_version: string;
@@ -78,7 +80,7 @@ const textareaClass =
                 />
                 <InputError :message="errors.reason" />
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid gap-3 min-[400px]:grid-cols-2">
                 <div class="grid gap-1.5">
                     <Label for="work_date">Date</Label>
                     <Input
@@ -93,7 +95,7 @@ const textareaClass =
                     Period
                     <select
                         name="period"
-                        class="h-9 rounded-md border bg-background px-2"
+                        class="h-9 w-full rounded-md border border-input px-2"
                         required
                     >
                         <option value="whole_day">Whole day</option>
@@ -107,14 +109,6 @@ const textareaClass =
                 <Label for="location">Location</Label>
                 <Input id="location" name="location" required />
                 <InputError :message="errors.location" />
-            </div>
-            <div class="grid gap-1.5">
-                <Label for="remarks"
-                    >Remarks
-                    <span class="text-muted-foreground">(optional)</span></Label
-                >
-                <textarea id="remarks" name="remarks" :class="textareaClass" />
-                <InputError :message="errors.remarks" />
             </div>
             <div class="grid gap-1.5">
                 <Label for="ob-attachments">Supporting files (optional)</Label>
@@ -131,7 +125,18 @@ const textareaClass =
                 </p>
                 <InputError :message="attachmentError(errors)" />
             </div>
-            <Button type="submit" class="h-11 w-full" :disabled="processing"
+            <p
+                v-if="!online"
+                role="status"
+                class="text-sm text-muted-foreground"
+            >
+                You're offline. Keep this page open and submit when you
+                reconnect. Your request hasn't been sent.
+            </p>
+            <Button
+                type="submit"
+                class="h-11 w-full"
+                :disabled="processing || !online"
                 >Submit</Button
             >
         </Form>
@@ -152,7 +157,9 @@ const textareaClass =
                     :key="record.id"
                     class="space-y-1 px-4 py-3"
                 >
-                    <div class="flex items-center justify-between gap-2">
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2 wrap-anywhere"
+                    >
                         <p class="font-medium">{{ record.activity_name }}</p>
                         <RequestStatusBadge :status="record.status" />
                     </div>

@@ -2,12 +2,15 @@
 
 use App\Enums\AttendanceSource;
 use App\Enums\AttendanceType;
+use App\Enums\GeofenceStatus;
 use App\Enums\RequestStatus;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
 use App\Models\OutsideWorkRecord;
 use App\Models\User;
+use App\Services\Attendance\DailyTimeRecord;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('employees file Official Business for office endorsement and HR approval', function () {
     $employee = employeeAt();
@@ -17,6 +20,7 @@ test('employees file Official Business for office endorsement and HR approval', 
     $this->actingAs($employee->user)
         ->post(route('outside-work.store'), [
             'activity_name' => 'Client meeting',
+            'remarks' => 'Obsolete field',
             'reason' => 'Contract signing',
             'work_date' => today()->toDateString(),
             'period' => 'morning',
@@ -25,6 +29,7 @@ test('employees file Official Business for office endorsement and HR approval', 
         ->assertRedirect(route('outside-work.index'));
 
     $record = OutsideWorkRecord::sole();
+    expect($record->remarks)->toBeNull();
     expect($record->status)->toBe(RequestStatus::Pending);
     expect($record->start_time)->toBeNull();
     expect($record->end_time)->toBeNull();
@@ -62,19 +67,50 @@ test('outside work requires an end time after the start time', function () {
 test('approving a missing time-out adds a correction time-out and keeps the original time-in', function () {
     $this->freezeTime();
     $employee = employeeAt();
+    $attendanceDay = today()->subDays(46);
     $timeIn = AttendanceRecord::factory()->create([
         'employee_id' => $employee->id,
         'workplace_id' => $employee->default_workplace_id,
-        'recorded_at' => now()->subDay()->setTime(8, 0),
-        'effective_at' => now()->subDay()->setTime(8, 0),
+        'recorded_at' => $attendanceDay->copy()->setTime(8, 0),
+        'effective_at' => $attendanceDay->copy()->setTime(8, 0),
     ]);
+    $day = $attendanceDay->toImmutable();
+    $report = app(DailyTimeRecord::class);
+    $punches = fn () => $report->rows($employee, $day, $day)[0]['punches'];
+    expect($punches())->toBe(['', '', '', '']);
     $originalTimeIn = $timeIn->fresh()->toArray();
+    $hr = User::factory()->humanResources()->create();
+    $queue = route('admin.attendance.index', ['exception' => 'missing_time_out']);
+
+    $this->actingAs($employee->user)
+        ->get(route('attendance.history'))
+        ->assertInertia(fn (Assert $page) => $page->where('records.data.0.missing_time_out', true));
+
+    $this->get(route('corrections.index', ['record' => $timeIn->id, 'type' => 'missing_time_out']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('prefillMissingTimeOut', true)
+            ->where('selectedRecordId', $timeIn->id)
+            ->where('records.data.0.id', $timeIn->id));
+
+    foreach ([$day->setTime(7, 59), $day->addDay()] as $invalidEnd) {
+        $this->post(route('corrections.store'), [
+            'type' => 'missing_time_out',
+            'attendance_record_id' => $timeIn->id,
+            'proposed_time' => $invalidEnd->toDateTimeString(),
+            'reason' => 'Phone battery died.',
+        ])->assertSessionHasErrors('proposed_time');
+    }
+    $this->get($queue)->assertForbidden();
+    $this->actingAs($hr)->get($queue)
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.id', $timeIn->id)
+            ->where('records.data.0.latest_correction_status', null));
 
     $this->actingAs($employee->user)
         ->post(route('corrections.store'), [
             'type' => 'missing_time_out',
             'attendance_record_id' => $timeIn->id,
-            'proposed_time' => now()->subDay()->setTime(17, 0)->toDateTimeString(),
+            'proposed_time' => $attendanceDay->copy()->setTime(17, 0)->toDateTimeString(),
             'reason' => 'Phone battery died.',
         ])
         ->assertRedirect(route('corrections.index'));
@@ -86,20 +122,57 @@ test('approving a missing time-out adds a correction time-out and keeps the orig
         ->assertRedirect();
     expect($correction->fresh()->status)->toBe(RequestStatus::Endorsed);
 
-    $this->actingAs(User::factory()->humanResources()->create())
-        ->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
+    expect($punches())->toBe(['', '', '', '']);
+    $this->actingAs($hr)->get($queue)
+        ->assertInertia(fn (Assert $page) => $page->where('records.data.0.latest_correction_status', 'endorsed'));
+
+    $this->get(route('admin.corrections.index', ['record' => $timeIn->id]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('requests.data', 1)
+            ->where('requests.data.0.id', $correction->id));
+
+    $this->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
         ->assertRedirect();
 
+    $this->get($queue)
+        ->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
+
+    expect($punches())->toBe(['8:00 AM', '', '', '5:00 PM']);
     $timeOut = AttendanceRecord::query()->where('type', AttendanceType::TimeOut)->sole();
 
     expect($timeOut)
         ->paired_time_in_id->toBe($timeIn->id)
         ->source->toBe(AttendanceSource::Correction)
-        ->effective_at->toDateTimeString()->toBe(now()->subDay()->setTime(17, 0)->toDateTimeString())
+        ->effective_at->toDateTimeString()->toBe($attendanceDay->copy()->setTime(17, 0)->toDateTimeString())
         ->recorded_at->toDateTimeString()->toBe(now()->toDateTimeString())
         ->and($timeIn->fresh()->toArray())->toBe($originalTimeIn)
         ->and($correction->fresh()->status)->toBe(RequestStatus::Approved)
         ->and($employee->openTimeIn())->toBeNull();
+});
+
+test('attendance exception filters exclude same-day open time-ins and unverified entries generated by corrections', function () {
+    $this->freezeTime();
+    $employee = employeeAt();
+    $workplaceId = $employee->default_workplace_id;
+    $records = AttendanceRecord::factory()->state(['employee_id' => $employee->id, 'workplace_id' => $workplaceId]);
+    $records->create();
+    $outside = $records->create(['geofence_status' => GeofenceStatus::Outside]);
+    $unverified = $records->create(['geofence_status' => GeofenceStatus::Unverified]);
+    $records->create(['geofence_status' => GeofenceStatus::Unverified, 'source' => AttendanceSource::Correction]);
+    $voided = $records->create(['geofence_status' => GeofenceStatus::Outside]);
+    $voided->forceFill(['voided_at' => now()])->save();
+    AttendanceRecord::factory()->create(['geofence_status' => GeofenceStatus::Outside]);
+
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.attendance.index', ['exception' => 'all', 'workplace_id' => $workplaceId]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('records.data', 2)
+            ->where('records.data.0.id', $unverified->id)
+            ->where('records.data.1.id', $outside->id));
+
+    $this->get(route('admin.attendance.index', [
+        'exception' => 'outside', 'workplace_id' => $workplaceId, 'date_to' => today()->toDateString(),
+    ]))->assertInertia(fn (Assert $page) => $page->has('records.data', 1)->where('records.data.0.id', $outside->id));
 });
 
 test('approving an incorrect-time correction changes only the effective time and is audit logged', function () {

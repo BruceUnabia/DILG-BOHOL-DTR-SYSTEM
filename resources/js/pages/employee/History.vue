@@ -57,7 +57,10 @@ defineProps<{ records: ResourcePage<AttendanceSummary> }>();
                         >
                             Added by approved correction
                         </p>
-                        <p v-if="record.voided_at" class="text-xs text-red-600">
+                        <p
+                            v-if="record.voided_at"
+                            class="text-xs text-red-700 dark:text-red-300"
+                        >
                             Voided
                         </p>
                     </div>
@@ -70,10 +73,23 @@ defineProps<{ records: ResourcePage<AttendanceSummary> }>();
                 </p>
                 <Link
                     v-if="!record.voided_at"
-                    :href="corrections({ query: { record: record.id } })"
-                    class="mt-2 inline-block text-xs text-primary underline-offset-4 hover:underline"
+                    :href="
+                        corrections({
+                            query: {
+                                record: record.id,
+                                type: record.missing_time_out
+                                    ? 'missing_time_out'
+                                    : undefined,
+                            },
+                        })
+                    "
+                    class="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline"
                 >
-                    Request a correction
+                    {{
+                        record.missing_time_out
+                            ? 'Request missing time-out'
+                            : 'Request a correction'
+                    }}
                 </Link>
             </li>
         </ul>

@@ -51,7 +51,17 @@ class RecordAttendance
                 ]);
             }
 
+            $serverTime = now();
             $openTimeIn = $lockedEmployee->openTimeIn();
+            if ($openTimeIn !== null && $openTimeIn->effective_at->isBefore($serverTime->copy()->startOfDay())) {
+                if ($type === AttendanceType::TimeOut) {
+                    throw ValidationException::withMessages([
+                        'type' => 'File a missing time-out correction for the previous workday.',
+                    ]);
+                }
+
+                $openTimeIn = null;
+            }
 
             if ($type === AttendanceType::TimeIn && $openTimeIn !== null) {
                 throw ValidationException::withMessages([
@@ -71,7 +81,6 @@ class RecordAttendance
 
             $workplace = Workplace::query()->findOrFail($ticket->workplaceId);
             $geofence = $this->geofence->evaluate($workplace, $reading);
-            $serverTime = now();
 
             $record = AttendanceRecord::create([
                 'employee_id' => $lockedEmployee->id,

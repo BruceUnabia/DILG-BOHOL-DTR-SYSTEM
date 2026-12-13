@@ -137,11 +137,18 @@ test('employees review only their own DTR for both endpoints of the selected ran
     $employee = employeeAt();
     $other = employeeAt();
 
-    AttendanceRecord::factory()->create([
+    $arrival = AttendanceRecord::factory()->create([
         'employee_id' => $employee->id,
         'workplace_id' => $employee->default_workplace_id,
         'type' => AttendanceType::TimeIn,
         'effective_at' => '2026-11-30 08:12:00',
+    ]);
+    AttendanceRecord::factory()->create([
+        'employee_id' => $employee->id,
+        'workplace_id' => $employee->default_workplace_id,
+        'type' => AttendanceType::TimeOut,
+        'paired_time_in_id' => $arrival->id,
+        'effective_at' => '2026-11-30 11:57:00',
     ]);
     OutsideWorkRecord::factory()->create([
         'employee_id' => $employee->id,
@@ -171,7 +178,7 @@ test('employees review only their own DTR for both endpoints of the selected ran
             ->where('filters', $range)
             ->has('rows', 2)
             ->where('rows.0.date', '2026-11-30')
-            ->where('rows.0.punches', ['8:12 AM', '', '', ''])
+            ->where('rows.0.punches', ['8:12 AM', '11:57 AM', '', ''])
             ->where('rows.1.date', '2026-12-01')
             ->where('rows.1.punches', ['', '', '', ''])
             ->where('rows.1.afternoon', 'OB Site visit @ Provincial office'));

@@ -55,9 +55,9 @@ export function formatShortDate(iso: string | null | undefined): string {
 }
 
 /** Today's date (YYYY-MM-DD) in the application timezone, for filter links. */
-export function todayDate(): string {
+export function todayDate(date = new Date()): string {
     return new Intl.DateTimeFormat('en-CA', { timeZone: timezone() }).format(
-        new Date(),
+        date,
     );
 }
 

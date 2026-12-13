@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\AttendanceType;
 use App\Enums\LocationSource;
 use App\Models\AttendanceRecord;
 use Illuminate\Http\Request;
@@ -53,6 +54,11 @@ class AttendanceRecordResource extends JsonResource
                 'employee_code' => $this->employee->employee_code,
                 'full_name' => $this->employee->full_name,
             ]),
+            'missing_time_out' => $this->when($this->resource->relationLoaded('timeOut'), fn () => $this->type === AttendanceType::TimeIn
+                && ! $this->isVoided()
+                && $this->recorded_at->lt(today())
+                && ($this->timeOut === null || $this->timeOut->isVoided())),
+            'latest_correction_status' => $this->whenLoaded('latestCorrectionRequest', fn () => $this->latestCorrectionRequest?->status->value),
             'has_time_out' => $this->whenLoaded('timeOut', fn () => $this->timeOut !== null && ! $this->timeOut->isVoided()),
         ];
     }

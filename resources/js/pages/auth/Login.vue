@@ -14,8 +14,8 @@ import PasskeyVerify from '@/components/PasskeyVerify.vue';
 
 defineOptions({
     layout: {
-        title: 'Log in to your account',
-        description: 'Enter your credentials to log in',
+        title: 'Sign in',
+        description: 'Access your Daily Time Record account.',
     },
 });
 
@@ -31,7 +31,7 @@ defineProps<{
 
     <div
         v-if="status"
-        class="mb-4 text-center text-sm font-medium text-green-600"
+        class="mb-4 text-center text-sm font-medium text-emerald-800 dark:text-emerald-300"
     >
         {{ status }}
     </div>
@@ -42,9 +42,9 @@ defineProps<{
         v-bind="store.form()"
         :reset-on-success="['password']"
         v-slot="{ errors, processing }"
-        class="flex flex-col gap-6"
+        class="flex flex-col gap-4"
     >
-        <div class="grid gap-6">
+        <div class="grid gap-4">
             <div class="grid gap-2">
                 <Label for="email">{{
                     demoLoginEnabled
@@ -57,7 +57,6 @@ defineProps<{
                     name="email"
                     required
                     v-focus
-                    :tabindex="1"
                     autocomplete="username"
                     :placeholder="
                         demoLoginEnabled
@@ -74,8 +73,7 @@ defineProps<{
                     <TextLink
                         v-if="canResetPassword"
                         :href="request()"
-                        class="text-sm"
-                        :tabindex="5"
+                        class="inline-flex min-h-11 items-center text-sm"
                     >
                         Forgot your password?
                     </TextLink>
@@ -84,7 +82,6 @@ defineProps<{
                     id="password"
                     name="password"
                     required
-                    :tabindex="2"
                     autocomplete="current-password"
                     placeholder="Password"
                 />
@@ -92,21 +89,23 @@ defineProps<{
             </div>
 
             <div class="flex items-center justify-between">
-                <Label for="remember" class="flex items-center space-x-3">
-                    <Checkbox id="remember" name="remember" :tabindex="3" />
+                <Label
+                    for="remember"
+                    class="flex min-h-11 items-center space-x-3"
+                >
+                    <Checkbox id="remember" name="remember" />
                     <span>Remember me</span>
                 </Label>
             </div>
 
             <Button
                 type="submit"
-                class="mt-4 w-full"
-                :tabindex="4"
+                class="min-h-11 w-full"
                 :disabled="processing"
                 data-test="login-button"
             >
                 <Spinner v-if="processing" />
-                Log in
+                Sign in
             </Button>
         </div>
 

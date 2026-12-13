@@ -96,7 +96,7 @@ class AttendanceController extends Controller
         return Inertia::render('employee/History', [
             'records' => AttendanceRecordResource::collection(
                 $employee->attendanceRecords()
-                    ->with('workplace')
+                    ->with(['workplace', 'timeOut'])
                     ->latest('recorded_at')
                     ->latest('id')
                     ->paginate(20),

@@ -25,7 +25,6 @@ class StoreOutsideWorkRequest extends FormRequest
             'period' => ['nullable', Rule::enum(OfficialBusinessPeriod::class)],
             'end_time' => ['exclude_with:period', 'required_without:period', 'date_format:H:i', 'after:start_time'],
             'location' => ['required', 'string', 'max:255'],
-            'remarks' => ['nullable', 'string', 'max:2000'],
         ] + OutsideWorkAttachments::rules();
     }
 }

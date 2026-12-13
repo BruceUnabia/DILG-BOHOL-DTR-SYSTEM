@@ -14,6 +14,7 @@ const props = defineProps<{
     requests: { data: CorrectionRequest[] };
     records: { data: AttendanceSummary[] };
     selectedRecordId: number | null;
+    prefillMissingTimeOut: boolean;
 }>();
 
 const types = [
@@ -39,12 +40,16 @@ const types = [
     },
 ];
 
+const selectedRecord = props.records.data.find(
+    (record) => record.id === props.selectedRecordId,
+);
 const type = ref(
-    props.selectedRecordId ? 'incorrect_attendance' : 'missing_time_out',
+    selectedRecord &&
+        !(props.prefillMissingTimeOut && selectedRecord.missing_time_out)
+        ? 'incorrect_attendance'
+        : 'missing_time_out',
 );
-const recordId = ref<string>(
-    props.selectedRecordId ? String(props.selectedRecordId) : '',
-);
+const recordId = ref(selectedRecord ? String(selectedRecord.id) : '');
 
 const needsRecord = computed(() => type.value !== 'missing_time_in');
 const needsTime = computed(() => type.value !== 'duplicate_attendance');

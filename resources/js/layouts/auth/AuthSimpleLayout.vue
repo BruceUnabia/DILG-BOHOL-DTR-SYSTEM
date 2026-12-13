@@ -13,12 +13,12 @@ defineProps<{
 
 <template>
     <div
-        class="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 md:p-10"
+        class="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-4 md:p-10"
         :class="{ 'dilg-auth': dilgThemeEnabled }"
     >
         <section
             v-if="dilgThemeEnabled"
-            class="dilg-brand-panel relative isolate hidden min-h-full flex-col justify-between overflow-hidden rounded-xl px-10 py-9 lg:flex xl:px-14 xl:py-12"
+            class="dilg-brand-panel relative isolate hidden flex-col justify-between self-stretch overflow-hidden rounded-xl px-10 py-9 lg:flex xl:px-14 xl:py-12"
         >
             <Link
                 :href="home()"
@@ -26,14 +26,14 @@ defineProps<{
             >
                 DILG Bohol Provincial Office
             </Link>
-            <div class="relative py-14">
+            <div class="relative py-8">
                 <p
-                    class="mb-4 text-xs font-semibold tracking-widest text-[#f6c963] uppercase"
+                    class="mb-4 text-xs font-semibold tracking-widest text-[var(--dilg-gold)] uppercase"
                 >
                     Employee attendance
                 </p>
                 <p
-                    class="max-w-sm text-5xl leading-tight font-semibold tracking-tight xl:text-6xl"
+                    class="max-w-sm text-3xl leading-tight font-semibold tracking-tight xl:text-4xl"
                 >
                     Daily Time<br />Record
                 </p>
@@ -47,7 +47,7 @@ defineProps<{
             class="w-full max-w-sm"
             :class="{ 'dilg-auth-form': dilgThemeEnabled }"
         >
-            <div class="flex flex-col gap-8">
+            <div class="flex flex-col gap-5">
                 <div class="flex flex-col items-center gap-4">
                     <Link
                         :href="home()"
@@ -68,7 +68,7 @@ defineProps<{
                         }}</span>
                     </Link>
                     <div class="space-y-2 text-center">
-                        <h1 class="text-xl font-medium">{{ title }}</h1>
+                        <h1 class="text-2xl font-semibold">{{ title }}</h1>
                         <p class="text-center text-sm text-muted-foreground">
                             {{ description }}
                         </p>

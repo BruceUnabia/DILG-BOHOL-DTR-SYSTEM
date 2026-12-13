@@ -21,6 +21,7 @@ class CorrectionRequestController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->validate([
+            'record' => ['nullable', 'integer', 'min:1'],
             'status' => ['nullable', Rule::enum(RequestStatus::class)],
         ]);
         $user = $request->user();
@@ -32,6 +33,7 @@ class CorrectionRequestController extends Controller
                     ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereHas('employee', fn (Builder $employees) => $employees
                         ->where('default_workplace_id', $user->workplace_id))
                         ->where(fn (Builder $requests) => $requests->whereNull('attendance_record_id')->orWhereHas('attendanceRecord', fn (Builder $records) => $records->where('workplace_id', $user->workplace_id))))
+                    ->when($filters['record'] ?? null, fn (Builder $query, int|string $id) => $query->where('attendance_record_id', $id))
                     ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
                     ->latest('id')
                     ->paginate(25)

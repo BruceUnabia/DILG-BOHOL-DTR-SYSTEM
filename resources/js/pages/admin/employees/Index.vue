@@ -211,7 +211,7 @@ const controlClass =
 const rowClass =
     'grid gap-x-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1.5fr)] xl:items-center';
 const tabClass =
-    'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm sm:flex-none sm:px-4';
+    'dilg-tab-motion flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm sm:flex-none sm:px-4';
 </script>
 
 <template>
@@ -274,7 +274,7 @@ const tabClass =
             <TabsContent
                 :key="state.tab"
                 :value="state.tab"
-                class="rounded-xl border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                class="dilg-tab-panel-enter rounded-xl border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
                 <div class="space-y-4 p-4 sm:p-5">
                     <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:flex">

@@ -190,10 +190,7 @@ function openRecord(id: number): void {
                             {{ formatDateTime(record.recorded_at) }}
                         </td>
                         <td class="px-3 py-2">
-                            <GeofenceBadge
-                                :status="record.geofence_status"
-                                :simulated="record.is_simulated"
-                            />
+                            <GeofenceBadge :status="record.geofence_status" />
                         </td>
                         <td class="px-3 py-2 text-right tabular-nums">
                             {{ formatMeters(record.distance_meters) }}

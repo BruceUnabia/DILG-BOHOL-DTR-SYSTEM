@@ -71,11 +71,16 @@ class DailyTimeRecord
             $dateKey = $date->toDateString();
             $times = ['', '', '', ''];
             $records = $punches->get($dateKey, collect());
+            $pairedIds = $records->pluck('paired_time_in_id')->filter()->flip();
+            $pastDay = $date->isBefore(today());
             $timeIns = $records->where('type', AttendanceType::TimeIn);
 
             foreach ($records as $record) {
                 $time = $record->effective_at->format('H:i');
                 if ($record->type === AttendanceType::TimeIn) {
+                    if ($pastDay && ! $pairedIds->has($record->id)) {
+                        continue;
+                    }
                     $slot = $time < '12:00' ? 0 : 2;
                     if ($times[$slot] === '') {
                         $times[$slot] = $record->effective_at->format('g:i A');
@@ -103,16 +108,6 @@ class DailyTimeRecord
                     OfficialBusinessPeriod::Afternoon => $afternoon[] = $label,
                     OfficialBusinessPeriod::WholeDay => $fullDay[] = $label,
                 };
-            }
-
-            if ($morning === [] && $afternoon === [] && $fullDay === [] && $records->count() === 2
-                && $records->first()?->type === AttendanceType::TimeIn && $records->last()?->type === AttendanceType::TimeOut) {
-                $times = [
-                    $records->first()->effective_at->format('g:i A'),
-                    '',
-                    '',
-                    $records->last()->effective_at->format('g:i A'),
-                ];
             }
 
             if ($fullDay === [] && $morning === [] && $afternoon === [] && $records->isEmpty() && $date->isWeekend()) {

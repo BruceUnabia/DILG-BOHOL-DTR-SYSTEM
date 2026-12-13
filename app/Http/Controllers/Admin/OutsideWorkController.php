@@ -47,7 +47,6 @@ class OutsideWorkController extends Controller
                     'work_date' => $record->work_date->toDateString(),
                     'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
-                    'remarks' => $record->remarks,
                     'status' => $record->status->value,
                     'review_notes' => $record->review_notes,
                     'reviewer' => $record->reviewer?->name,

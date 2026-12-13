@@ -14,28 +14,28 @@ const page = usePage();
 
         <header class="dilg-masthead border-b bg-card">
             <div
-                class="mx-auto flex min-h-20 max-w-6xl items-center px-5 sm:px-9"
+                class="mx-auto flex min-h-16 max-w-5xl items-center px-5 sm:px-9"
             >
                 <AppLogo />
             </div>
         </header>
 
         <main
-            class="mx-auto flex w-full max-w-6xl flex-1 items-center px-5 py-8 sm:px-9 sm:py-12 lg:py-20"
+            class="mx-auto flex w-full max-w-5xl flex-1 items-center px-5 py-8 sm:px-9 sm:py-12 lg:py-12"
         >
             <section
-                class="dilg-brand-panel relative isolate grid w-full overflow-hidden rounded-2xl border border-transparent lg:grid-cols-[1.25fr_1fr]"
+                class="dilg-brand-panel relative isolate grid w-full overflow-hidden rounded-xl border border-transparent lg:grid-cols-[1.25fr_1fr]"
             >
                 <div
                     class="relative px-6 pt-10 pb-7 sm:px-11 sm:py-14 lg:py-20"
                 >
                     <p
-                        class="mb-4 text-xs font-semibold tracking-widest text-[#f6c963] uppercase"
+                        class="mb-4 text-xs font-semibold tracking-widest text-[var(--dilg-gold)] uppercase"
                     >
                         DILG Bohol Provincial Office
                     </p>
                     <h1
-                        class="max-w-lg text-4xl leading-[1.04] font-semibold tracking-tight sm:text-6xl"
+                        class="max-w-lg text-4xl leading-[1.04] font-semibold tracking-tight sm:text-4xl"
                     >
                         Daily Time Record
                     </h1>
@@ -64,11 +64,11 @@ const page = usePage();
                     class="relative flex items-center px-6 pb-8 sm:px-11 sm:pb-10 lg:py-14 lg:pr-12 lg:pl-0"
                 >
                     <dl
-                        class="w-full divide-y divide-white/15 rounded-xl border border-white/25 bg-[#102b53]/65 px-5 backdrop-blur-sm sm:px-6"
+                        class="w-full divide-y divide-white/15 border-t border-white/25 lg:border-t-0 lg:border-l lg:pl-8"
                     >
                         <div class="grid grid-cols-[2.5rem_1fr] gap-x-3 py-4">
                             <ScanLine
-                                class="row-span-2 mt-1 size-5 text-[#f6c963]"
+                                class="row-span-2 mt-1 size-5 text-[var(--dilg-gold)]"
                                 aria-hidden="true"
                             />
                             <dt class="font-semibold">Time in and out</dt>
@@ -78,7 +78,7 @@ const page = usePage();
                         </div>
                         <div class="grid grid-cols-[2.5rem_1fr] gap-x-3 py-4">
                             <Briefcase
-                                class="row-span-2 mt-1 size-5 text-[#f6c963]"
+                                class="row-span-2 mt-1 size-5 text-[var(--dilg-gold)]"
                                 aria-hidden="true"
                             />
                             <dt class="font-semibold">Official Business</dt>
@@ -88,7 +88,7 @@ const page = usePage();
                         </div>
                         <div class="grid grid-cols-[2.5rem_1fr] gap-x-3 py-4">
                             <ClipboardCheck
-                                class="row-span-2 mt-1 size-5 text-[#f6c963]"
+                                class="row-span-2 mt-1 size-5 text-[var(--dilg-gold)]"
                                 aria-hidden="true"
                             />
                             <dt class="font-semibold">

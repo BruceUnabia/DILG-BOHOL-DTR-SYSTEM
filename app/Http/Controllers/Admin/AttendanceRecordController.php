@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\AttendanceSource;
 use App\Enums\AttendanceType;
 use App\Enums\GeofenceStatus;
 use App\Enums\LocationSource;
@@ -21,6 +22,7 @@ class AttendanceRecordController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->validate([
+            'exception' => ['nullable', Rule::in(['all', 'missing_time_out', 'unverified', 'outside'])],
             'search' => ['nullable', 'string', 'max:100'],
             'type' => ['nullable', Rule::enum(AttendanceType::class)],
             'geofence_status' => ['nullable', Rule::enum(GeofenceStatus::class)],
@@ -30,8 +32,29 @@ class AttendanceRecordController extends Controller
             'date_to' => ['nullable', 'date'],
         ]);
 
+        $exception = $filters['exception'] ?? null;
         $records = $this->filteredQuery($filters)
             ->with(['employee', 'workplace'])
+            ->when($exception, function (Builder $query, string $exception): void {
+                $query->notVoided()->with(['timeOut', 'latestCorrectionRequest'])
+                    ->where(function (Builder $query) use ($exception): void {
+                        if (in_array($exception, ['all', 'missing_time_out'], true)) {
+                            $query->where(fn (Builder $missing) => $missing
+                                ->withoutTimeOut()
+                                ->where('recorded_at', '<', today()));
+                        }
+
+                        if ($exception !== 'missing_time_out') {
+                            $query->orWhere(fn (Builder $location) => $location
+                                ->where('source', AttendanceSource::Scan)
+                                ->whereIn('geofence_status', match ($exception) {
+                                    'unverified' => [GeofenceStatus::Unverified],
+                                    'outside' => [GeofenceStatus::Outside],
+                                    default => [GeofenceStatus::Unverified, GeofenceStatus::Outside],
+                                }));
+                        }
+                    });
+            })
             ->latest('recorded_at')
             ->latest('id')
             ->paginate(25)

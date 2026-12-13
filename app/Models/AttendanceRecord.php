@@ -101,6 +101,20 @@ class AttendanceRecord extends Model
         $query->whereNull('voided_at');
     }
 
+    /** @param Builder<AttendanceRecord> $query */
+    #[Scope]
+    protected function withoutTimeOut(Builder $query): void
+    {
+        $query->where('type', AttendanceType::TimeIn)
+            ->whereDoesntHave('timeOut', fn (Builder $timeOut) => $timeOut->notVoided());
+    }
+
+    /** @return HasOne<CorrectionRequest, $this> */
+    public function latestCorrectionRequest(): HasOne
+    {
+        return $this->hasOne(CorrectionRequest::class)->latestOfMany();
+    }
+
     /**
      * @return BelongsTo<Employee, $this>
      */

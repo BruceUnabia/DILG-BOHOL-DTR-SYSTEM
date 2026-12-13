@@ -14,9 +14,9 @@ withDefaults(
 
 const valueClasses = {
     default: 'text-foreground',
-    green: 'text-emerald-600 dark:text-emerald-400',
-    red: 'text-red-600 dark:text-red-400',
-    yellow: 'text-amber-600 dark:text-amber-400',
+    green: 'text-emerald-800 dark:text-emerald-400',
+    red: 'text-red-800 dark:text-red-400',
+    yellow: 'text-amber-800 dark:text-amber-400',
 };
 </script>
 

@@ -190,3 +190,21 @@ test('administrators and guests cannot record attendance', function () {
         ->postJson(route('attendance.store'), ['type' => 'time_in'])
         ->assertForbidden();
 });
+
+test('an earlier workday requires correction and does not block a fresh time-in', function () {
+    $employee = employeeAt();
+    $arrival = AttendanceRecord::factory()->create([
+        'employee_id' => $employee->id,
+        'workplace_id' => $employee->default_workplace_id,
+        'recorded_at' => today()->subDay()->setTime(8, 0),
+        'effective_at' => today()->subDay()->setTime(8, 0),
+    ]);
+    scanWorkplaceCode($this, $employee);
+    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
+        ->assertJsonValidationErrors('type');
+    scanWorkplaceCode($this, $employee);
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+
+    expect($arrival->timeOut()->exists())->toBeFalse()
+        ->and($employee->openTimeIn()->id)->not->toBe($arrival->id);
+});

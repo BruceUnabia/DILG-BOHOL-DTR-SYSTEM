@@ -27,6 +27,8 @@ export type AttendanceSummary = {
     workplace?: { id: number; name: string };
     employee?: { id: number; employee_code: string; full_name: string };
     has_time_out?: boolean;
+    missing_time_out?: boolean;
+    latest_correction_status?: RequestStatus | null;
 };
 
 export type AttendanceRecord = AttendanceSummary & {

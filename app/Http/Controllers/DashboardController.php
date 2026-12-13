@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\AttendanceType;
 use App\Enums\RequestStatus;
 use App\Http\Resources\AttendanceRecordResource;
 use App\Models\Employee;
+use App\Services\Attendance\DailyTimeRecord;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,7 +21,7 @@ class DashboardController extends Controller
      * Also serves /attend?c=… (the URL inside the workplace QR code), passing the scanned code
      * to the page so attendance can start straight away.
      */
-    public function __invoke(Request $request): Response|RedirectResponse
+    public function __invoke(Request $request, DailyTimeRecord $report): Response|RedirectResponse
     {
         if (Gate::allows('admin')) {
             return to_route($request->user()?->isOfficeAdmin() ? 'admin.outside-work.index' : 'admin.dashboard');
@@ -32,24 +33,19 @@ class DashboardController extends Controller
             return Inertia::render('employee/NoProfile');
         }
 
-        return Inertia::render('employee/Dashboard', $this->employeeProps($employee, $request));
+        return Inertia::render('employee/Dashboard', $this->employeeProps($employee, $request, $report));
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function employeeProps(Employee $employee, Request $request): array
+    private function employeeProps(Employee $employee, Request $request, DailyTimeRecord $report): array
     {
         $employee->load('defaultWorkplace');
         $openTimeIn = $employee->openTimeIn()?->load('workplace');
 
-        $today = $employee->attendanceRecords()
-            ->notVoided()
-            ->with('workplace')
-            ->whereDate('recorded_at', today())
-            ->orderBy('recorded_at')
-            ->orderBy('id')
-            ->get();
+        $today = CarbonImmutable::today();
+        [$morningIn, $morningOut, $afternoonIn, $afternoonOut] = $report->rows($employee, $today, $today)[0]['punches'];
 
         $recent = $employee->attendanceRecords()
             ->with('workplace')
@@ -68,8 +64,10 @@ class DashboardController extends Controller
                 'workplace' => $employee->defaultWorkplace?->name,
             ],
             'openTimeIn' => $openTimeIn ? AttendanceRecordResource::make($openTimeIn)->resolve($request) : null,
-            'todayTimeIn' => ($first = $today->firstWhere('type', AttendanceType::TimeIn)) ? AttendanceRecordResource::make($first)->resolve($request) : null,
-            'todayTimeOut' => ($last = $today->where('type', AttendanceType::TimeOut)->last()) ? AttendanceRecordResource::make($last)->resolve($request) : null,
+            'todayAttendance' => [
+                'morning' => ['timeIn' => $morningIn ?: null, 'timeOut' => $morningOut ?: null],
+                'afternoon' => ['timeIn' => $afternoonIn ?: null, 'timeOut' => $afternoonOut ?: null],
+            ],
             'recent' => AttendanceRecordResource::collection($recent)->resolve($request),
             'pendingRequests' => [
                 'corrections' => $employee->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->count(),

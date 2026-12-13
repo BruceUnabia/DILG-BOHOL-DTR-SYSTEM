@@ -210,7 +210,7 @@ const showUsage = usePage().props.auth.isHumanResources;
                                 v-if="code.status === 'active'"
                                 variant="ghost"
                                 size="sm"
-                                class="text-red-600"
+                                class="text-red-700 dark:text-red-300"
                                 @click="revokeCode(code)"
                                 >Revoke</Button
                             >

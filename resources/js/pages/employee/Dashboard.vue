@@ -2,18 +2,17 @@
 import { Head, Link, router, useHttp } from '@inertiajs/vue3';
 import {
     AlertTriangle,
-    Briefcase,
+    ArrowRight,
     Camera,
     CheckCircle2,
-    ClipboardPen,
     Loader2,
-    LogIn,
-    LogOut,
     MapPin,
     QrCode,
 } from '@lucide/vue';
+import { useNow } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import QrScanner from '@/components/dtr/QrScanner.vue';
+import ShiftClock from '@/components/dtr/ShiftClock.vue';
 import SelfieCamera from '@/components/dtr/SelfieCamera.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,16 +26,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
     deviceId,
-    formatDate,
-    formatDateTime,
+    formatShortDate,
     formatTime,
     getCurrentLocation,
+    todayDate,
 } from '@/lib/dtr';
 import { dashboard } from '@/routes';
-import { access, store } from '@/routes/attendance';
+import { access, history, store } from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 import type { AttendanceSummary, AttendanceTypeValue } from '@/types/dtr';
+
+type ShiftAttendance = { timeIn: string | null; timeOut: string | null };
 
 type Props = {
     employee: {
@@ -46,8 +47,7 @@ type Props = {
         workplace: string | null;
     };
     openTimeIn: AttendanceSummary | null;
-    todayTimeIn: AttendanceSummary | null;
-    todayTimeOut: AttendanceSummary | null;
+    todayAttendance: { morning: ShiftAttendance; afternoon: ShiftAttendance };
     recent: AttendanceSummary[];
     pendingRequests: { corrections: number; outsideWork: number };
     scannedCode: string | null;
@@ -56,6 +56,14 @@ type Props = {
 };
 
 const props = defineProps<Props>();
+const shifts = [
+    { key: 'morning', label: 'Morning' },
+    { key: 'afternoon', label: 'Afternoon' },
+] as const;
+
+const hasTimedOutToday = computed(() =>
+    shifts.some(({ key }) => props.todayAttendance[key].timeOut !== null),
+);
 
 type Step =
     | 'scan'
@@ -105,20 +113,19 @@ const attendanceHttp = useHttp<
     face_capture: null,
     face_followup: null,
 });
-const isTimedIn = computed(() => props.openTimeIn !== null);
+const currentTime = useNow({ interval: 15000 });
+const missedTimeIn = computed(() =>
+    props.openTimeIn &&
+    props.openTimeIn.effective_at.slice(0, 10) < todayDate(currentTime.value)
+        ? props.openTimeIn
+        : null,
+);
+const isTimedIn = computed(
+    () => props.openTimeIn !== null && !missedTimeIn.value,
+);
 const actionLabel = computed(() =>
     actionType.value === 'time_in' ? 'Time In' : 'Time Out',
 );
-
-const statusText = computed(() => {
-    if (props.openTimeIn) {
-        return `Timed in since ${formatTime(props.openTimeIn.recorded_at)}`;
-    }
-
-    return props.todayTimeOut
-        ? `Timed out at ${formatTime(props.todayTimeOut.recorded_at)}`
-        : 'Not timed in';
-});
 
 function requestErrorMessage(exception: unknown): string {
     const status = (exception as { response?: { status?: number } })?.response
@@ -257,7 +264,7 @@ watch(dialogOpen, (open) => {
         attendanceHttp.face_capture = null;
         attendanceHttp.face_followup = null;
         router.reload({
-            only: ['openTimeIn', 'todayTimeIn', 'todayTimeOut', 'recent'],
+            only: ['openTimeIn', 'todayAttendance', 'recent'],
         });
     }
 });
@@ -273,135 +280,172 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="space-y-4">
+    <div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-8">
         <Head title="Attendance" />
-        <!-- Who and when -->
-        <section class="rounded-xl border bg-card p-4">
-            <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                    <p
-                        class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+        <div class="grid min-w-0 gap-3">
+            <section
+                class="dilg-brand-panel rounded-xl p-4 sm:p-5"
+                aria-label="Current attendance"
+            >
+                <ShiftClock :server-time="serverTime">
+                    <h1
+                        class="my-1 text-2xl leading-tight font-bold sm:text-3xl"
                     >
-                        {{ employee.employee_code }}
-                    </p>
-                    <h1 class="truncate text-lg font-semibold">
-                        {{ employee.full_name }}
+                        {{
+                            isTimedIn
+                                ? 'On duty'
+                                : hasTimedOutToday
+                                  ? 'Timed out'
+                                  : 'Off duty'
+                        }}
                     </h1>
-                    <p
-                        v-if="employee.position"
-                        class="text-sm text-muted-foreground"
-                    >
-                        {{ employee.position
-                        }}<span v-if="employee.workplace">
-                            · {{ employee.workplace }}</span
-                        >
+                    <p class="text-sm wrap-anywhere">
+                        {{ employee.workplace || 'No assigned workplace' }}
                     </p>
-                </div>
-                <span
-                    class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
-                    :class="
-                        isTimedIn
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
-                            : 'bg-muted text-muted-foreground'
-                    "
+                </ShiftClock>
+                <table
+                    class="mt-4 w-full table-fixed border-t border-white/30 text-left"
                 >
-                    {{ isTimedIn ? 'ON DUTY' : 'OFF DUTY' }}
-                </span>
-            </div>
-            <p class="mt-3 text-sm">{{ formatDate(serverTime) }}</p>
-            <p class="text-sm text-muted-foreground">{{ statusText }}</p>
-        </section>
-
-        <!-- Today's entries -->
-        <section class="grid grid-cols-2 gap-3">
-            <div
-                v-for="entry in [
-                    { label: 'Time in', record: todayTimeIn },
-                    { label: 'Time out', record: todayTimeOut },
-                ]"
-                :key="entry.label"
-                class="rounded-xl border bg-card p-3"
-            >
-                <p class="text-xs text-muted-foreground">{{ entry.label }}</p>
-                <p class="text-xl font-semibold tabular-nums">
-                    {{
-                        entry.record
-                            ? formatTime(entry.record.recorded_at)
-                            : '--:--'
-                    }}
+                    <caption class="sr-only">
+                        Today's attendance by shift
+                    </caption>
+                    <thead class="text-xs text-white/85">
+                        <tr>
+                            <th scope="col" class="w-[30%]">
+                                <span class="sr-only">Shift</span>
+                            </th>
+                            <th
+                                scope="col"
+                                class="px-2 pt-2.5 pb-2 font-medium"
+                            >
+                                Time In
+                            </th>
+                            <th
+                                scope="col"
+                                class="px-2 pt-2.5 pb-2 font-medium"
+                            >
+                                Time Out
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody
+                        class="divide-y divide-white/15 border-t border-white/15"
+                    >
+                        <tr v-for="{ key, label } in shifts" :key="key">
+                            <th
+                                scope="row"
+                                class="py-1.5 text-xs font-medium text-white/90"
+                            >
+                                {{ label }}
+                            </th>
+                            <td
+                                class="px-2 py-1.5 text-sm font-semibold whitespace-nowrap tabular-nums sm:text-base"
+                            >
+                                {{ todayAttendance[key].timeIn ?? '—' }}
+                            </td>
+                            <td
+                                class="px-2 py-1.5 text-sm font-semibold whitespace-nowrap tabular-nums sm:text-base"
+                            >
+                                {{ todayAttendance[key].timeOut ?? '—' }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+            <div v-if="missedTimeIn" class="grid gap-2">
+                <p class="text-sm text-muted-foreground">
+                    Missing time-out for
+                    {{ formatShortDate(missedTimeIn.effective_at) }}. This shift
+                    will count toward your DTR after HR approval.
                 </p>
+                <Button
+                    as-child
+                    class="h-12 w-full rounded-lg text-base font-semibold"
+                >
+                    <Link
+                        :href="
+                            corrections({
+                                query: {
+                                    record: missedTimeIn.id,
+                                    type: 'missing_time_out',
+                                },
+                            })
+                        "
+                        >Correction <ArrowRight aria-hidden="true"
+                    /></Link>
+                </Button>
             </div>
-        </section>
-
-        <!-- Main action -->
-        <Button
-            class="h-16 w-full text-lg font-semibold shadow-sm"
-            :class="isTimedIn ? 'bg-red-600 text-white hover:bg-red-700' : ''"
-            @click="openFlow(isTimedIn ? 'time_out' : 'time_in')"
-        >
-            <component :is="isTimedIn ? LogOut : LogIn" class="size-6" />
-            {{ isTimedIn ? 'Time Out' : 'Time In' }}
-        </Button>
-
-        <div class="grid grid-cols-2 gap-3">
-            <Button variant="outline" class="h-12" as-child>
-                <Link :href="outsideWork()">
-                    <Briefcase /> Official Business
-                    <span
-                        v-if="pendingRequests.outsideWork"
-                        class="text-xs text-muted-foreground"
-                        >({{ pendingRequests.outsideWork }})</span
-                    >
-                </Link>
-            </Button>
-            <Button variant="outline" class="h-12" as-child>
-                <Link :href="corrections()">
-                    <ClipboardPen /> Correction
-                    <span
-                        v-if="pendingRequests.corrections"
-                        class="text-xs text-muted-foreground"
-                        >({{ pendingRequests.corrections }})</span
-                    >
-                </Link>
-            </Button>
-        </div>
-
-        <!-- Recent activity -->
-        <section class="rounded-xl border bg-card">
-            <h2 class="border-b px-4 py-3 text-sm font-semibold">
-                Recent activity
-            </h2>
-            <p
-                v-if="recent.length === 0"
-                class="px-4 py-6 text-center text-sm text-muted-foreground"
+            <Button
+                :variant="missedTimeIn ? 'outline' : 'default'"
+                class="h-12 w-full rounded-lg text-base font-semibold"
+                @click="openFlow(isTimedIn ? 'time_out' : 'time_in')"
             >
+                {{ isTimedIn ? 'Time Out' : 'Time In' }}
+                <ArrowRight aria-hidden="true" />
+            </Button>
+            <div class="grid grid-cols-2 gap-2">
+                <Button
+                    variant="secondary"
+                    class="min-h-11 rounded-lg px-1 text-xs sm:text-sm"
+                    as-child
+                >
+                    <Link :href="outsideWork()"
+                        >Official Business ·
+                        {{ pendingRequests.outsideWork }}</Link
+                    >
+                </Button>
+                <Button
+                    variant="secondary"
+                    class="min-h-11 rounded-lg px-1 text-xs sm:text-sm"
+                    as-child
+                >
+                    <Link :href="corrections()"
+                        >Corrections · {{ pendingRequests.corrections }}</Link
+                    >
+                </Button>
+            </div>
+        </div>
+        <section class="min-w-0 lg:rounded-xl lg:border lg:bg-card lg:px-5">
+            <div class="flex items-center justify-between">
+                <h2 class="text-base font-semibold">Recent activity</h2>
+                <Link
+                    :href="history()"
+                    class="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary"
+                    >History <ArrowRight class="size-4" aria-hidden="true"
+                /></Link>
+            </div>
+            <p v-if="!recent.length" class="py-5 text-sm text-muted-foreground">
                 No attendance yet.
             </p>
             <ul v-else class="divide-y">
                 <li
                     v-for="record in recent"
                     :key="record.id"
-                    class="flex items-center gap-3 px-4 py-3"
+                    class="flex items-center justify-between gap-3 py-3"
                 >
-                    <div class="min-w-0 flex-1">
-                        <p class="text-sm font-medium">
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold">
                             {{ record.type_label }}
-                            <span class="font-normal text-muted-foreground"
-                                >· {{ record.transaction_number }}</span
-                            >
                             <span
                                 v-if="record.voided_at"
-                                class="ml-1 text-xs text-red-600"
+                                class="text-xs text-destructive"
                                 >VOIDED</span
                             >
                         </p>
-                        <p class="text-xs text-muted-foreground">
-                            {{ formatDateTime(record.recorded_at) }}
+                        <p
+                            class="mt-0.5 text-xs wrap-anywhere text-muted-foreground"
+                        >
+                            {{ formatShortDate(record.recorded_at)
+                            }}<span v-if="record.workplace">
+                                · {{ record.workplace.name }}</span
+                            >
                         </p>
                     </div>
-                    <p class="text-xs text-muted-foreground">
-                        {{ record.workplace?.name }}
-                    </p>
+                    <time
+                        :datetime="record.recorded_at"
+                        class="shrink-0 text-sm font-semibold tabular-nums"
+                        >{{ formatTime(record.recorded_at) }}</time
+                    >
                 </li>
             </ul>
         </section>

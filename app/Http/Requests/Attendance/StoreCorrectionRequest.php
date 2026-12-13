@@ -63,7 +63,14 @@ class StoreCorrectionRequest extends FormRequest
                     $validator->errors()->add('attendance_record_id', 'Choose the time-in that has no time-out.');
                 }
 
-                if ($record->correctionRequests()->where('status', RequestStatus::Pending)->exists()) {
+                if ($this->correctionType() === CorrectionType::MissingTimeOut) {
+                    $end = $this->date('proposed_time');
+                    if ($end === null || ! $end->isSameDay($record->effective_at) || $end->lte($record->effective_at)) {
+                        $validator->errors()->add('proposed_time', 'Choose a time after time-in on the same workday.');
+                    }
+                }
+
+                if ($record->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed])->exists()) {
                     $validator->errors()->add('attendance_record_id', 'There is already a pending request for this record.');
                 }
             },

@@ -25,7 +25,6 @@ type OutsideWorkRow = {
     endorsed_at: string | null;
     endorsement_notes: string | null;
     location: string;
-    remarks: string | null;
     status: RequestStatus;
     review_notes: string | null;
     attachments: { id: number; name: string; size: number }[];
@@ -63,9 +62,8 @@ const auth = usePage().props.auth;
 </script>
 
 <template>
-    <Head title="Official Business" />
-
     <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
+        <Head title="Official Business" />
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold tracking-tight">
@@ -99,7 +97,9 @@ const auth = usePage().props.auth;
                 <caption class="sr-only">
                     Official Business submissions and review details
                 </caption>
-                <thead class="bg-muted/50 text-xs text-muted-foreground">
+                <thead
+                    class="border-b bg-muted/60 text-xs text-muted-foreground"
+                >
                     <tr>
                         <th
                             v-for="heading in [
@@ -112,7 +112,7 @@ const auth = usePage().props.auth;
                             ]"
                             :key="heading"
                             scope="col"
-                            class="px-4 py-3 font-medium"
+                            class="px-4 py-3 font-semibold"
                         >
                             {{ heading }}
                         </th>
@@ -132,7 +132,13 @@ const auth = usePage().props.auth;
                         </td>
                     </tr>
                     <template v-for="record in records.data" :key="record.id">
-                        <tr class="hover:bg-muted/30">
+                        <tr
+                            :class="
+                                expanded === record.id
+                                    ? 'bg-secondary'
+                                    : 'hover:bg-secondary/50'
+                            "
+                        >
                             <th
                                 scope="row"
                                 class="max-w-xs px-4 py-3 font-medium break-words"
@@ -180,7 +186,10 @@ const auth = usePage().props.auth;
                             v-show="expanded === record.id"
                             :id="'details-' + record.id"
                         >
-                            <td colspan="6" class="bg-muted/20 px-4 py-4">
+                            <td
+                                colspan="6"
+                                class="bg-card px-4 py-4 wrap-anywhere"
+                            >
                                 <dl
                                     class="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-[auto_1fr]"
                                 >
@@ -188,12 +197,6 @@ const auth = usePage().props.auth;
                                         Reason
                                     </dt>
                                     <dd>{{ record.reason }}</dd>
-                                    <template v-if="record.remarks">
-                                        <dt class="text-muted-foreground">
-                                            Remarks
-                                        </dt>
-                                        <dd>{{ record.remarks }}</dd>
-                                    </template>
                                     <dt class="text-muted-foreground">
                                         Submitted
                                     </dt>
@@ -292,7 +295,6 @@ const auth = usePage().props.auth;
                                     />
                                     <Button
                                         size="sm"
-                                        class="bg-emerald-600 text-white hover:bg-emerald-700"
                                         @click="decide(record, 'approve')"
                                         >{{
                                             auth.isOfficeAdmin
@@ -302,7 +304,8 @@ const auth = usePage().props.auth;
                                     >
                                     <Button
                                         size="sm"
-                                        variant="destructive"
+                                        variant="outline"
+                                        class="text-red-700 dark:text-red-300"
                                         @click="decide(record, 'reject')"
                                         >Reject</Button
                                     >

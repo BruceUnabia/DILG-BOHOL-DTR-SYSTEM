@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\AttendanceType;
 use Database\Factories\EmployeeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -108,10 +107,9 @@ class Employee extends Model
     public function openTimeIn(): ?AttendanceRecord
     {
         return $this->attendanceRecords()
-            ->where('type', AttendanceType::TimeIn)
-            ->whereNull('voided_at')
-            ->whereDoesntHave('timeOut', fn ($query) => $query->whereNull('voided_at'))
-            ->latest('recorded_at')
+            ->notVoided()
+            ->withoutTimeOut()
+            ->latest('effective_at')
             ->latest('id')
             ->first();
     }

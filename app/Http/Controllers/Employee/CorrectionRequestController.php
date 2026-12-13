@@ -7,6 +7,7 @@ use App\Http\Requests\Attendance\StoreCorrectionRequest;
 use App\Http\Resources\AttendanceRecordResource;
 use App\Http\Resources\CorrectionRequestResource;
 use App\Models\Employee;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -18,6 +19,8 @@ class CorrectionRequestController extends Controller
     {
         $employee = $this->employee($request);
 
+        $selectedRecordId = $request->integer('record');
+
         return Inertia::render('employee/Corrections', [
             'requests' => CorrectionRequestResource::collection(
                 $employee->correctionRequests()->with('attendanceRecord')->latest('id')->limit(30)->get(),
@@ -26,11 +29,14 @@ class CorrectionRequestController extends Controller
                 $employee->attendanceRecords()
                     ->notVoided()
                     ->with(['workplace', 'timeOut'])
-                    ->where('recorded_at', '>=', now()->subDays(45))
+                    ->where(fn (Builder $query) => $query
+                        ->where('recorded_at', '>=', now()->subDays(45))
+                        ->orWhereKey($selectedRecordId))
                     ->latest('recorded_at')
                     ->get(),
             ),
-            'selectedRecordId' => $request->integer('record') ?: null,
+            'selectedRecordId' => $selectedRecordId ?: null,
+            'prefillMissingTimeOut' => $request->input('type') === 'missing_time_out',
         ]);
     }
 

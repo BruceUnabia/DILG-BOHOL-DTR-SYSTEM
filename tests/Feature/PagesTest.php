@@ -60,6 +60,7 @@ test('HR creates office admins and provincial directors with their respective ac
 
 test('employees see their attendance dashboard with today\'s state', function () {
     $employee = employeeAt();
+    $this->travelTo(today()->setTime(8, 2));
     $timeIn = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);
 
     $this->actingAs($employee->user)
@@ -69,14 +70,98 @@ test('employees see their attendance dashboard with today\'s state', function ()
             ->component('employee/Dashboard')
             ->where('employee.employee_code', $employee->employee_code)
             ->where('openTimeIn.id', $timeIn->id)
-            ->where('todayTimeIn.transaction_number', $timeIn->transaction_number)
-            ->where('todayTimeOut', null)
+            ->where('todayAttendance', [
+                'morning' => ['timeIn' => '8:02 AM', 'timeOut' => null],
+                'afternoon' => ['timeIn' => null, 'timeOut' => null],
+            ])
             ->has('recent', 1)
             ->missing('recent.0.distance_meters')
             ->missing('openTimeIn.geofence_status')
-            ->missing('todayTimeIn.latitude')
             ->missing('simulator')
             ->where('scannedCode', null));
+});
+
+test('employee home shows empty slots when there is no attendance for the day', function () {
+    $employee = employeeAt();
+
+    $this->actingAs($employee->user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('openTimeIn', null)
+            ->where('todayAttendance', [
+                'morning' => ['timeIn' => null, 'timeOut' => null],
+                'afternoon' => ['timeIn' => null, 'timeOut' => null],
+            ]));
+});
+
+test('employee home keeps the daily time record layout for a continuous workday', function () {
+    $this->travelTo(today()->setTime(18, 0));
+    $employee = employeeAt();
+    $timeIn = AttendanceRecord::factory()->create([
+        'employee_id' => $employee->id,
+        'workplace_id' => $employee->default_workplace_id,
+        'recorded_at' => today()->setTime(8, 2),
+        'effective_at' => today()->setTime(8, 2),
+    ]);
+    AttendanceRecord::factory()->timeOutFor($timeIn)->create([
+        'recorded_at' => today()->setTime(17, 5),
+        'effective_at' => today()->setTime(17, 5),
+    ]);
+
+    $this->actingAs($employee->user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page->where('todayAttendance', [
+            'morning' => ['timeIn' => '8:02 AM', 'timeOut' => null],
+            'afternoon' => ['timeIn' => null, 'timeOut' => '5:05 PM'],
+        ]));
+});
+
+test('employee home refreshes both shifts with effective times and omits voided punches', function () {
+    $this->travelTo(today()->setTime(18, 0));
+    $employee = employeeAt();
+    $records = AttendanceRecord::factory()->state([
+        'employee_id' => $employee->id,
+        'workplace_id' => $employee->default_workplace_id,
+    ]);
+    $morningIn = $records->create([
+        'recorded_at' => today()->setTime(8, 35),
+        'effective_at' => today()->setTime(8, 2),
+    ]);
+    $records->timeOutFor($morningIn)->create([
+        'recorded_at' => today()->setTime(12, 1),
+        'effective_at' => today()->setTime(12, 1),
+    ]);
+    $voided = $records->create([
+        'recorded_at' => today()->setTime(13, 0),
+        'effective_at' => today()->setTime(13, 0),
+    ]);
+    $voided->forceFill(['voided_at' => now()])->save();
+    $afternoonIn = $records->create([
+        'recorded_at' => today()->setTime(13, 5),
+        'effective_at' => today()->setTime(13, 5),
+    ]);
+
+    $this->actingAs($employee->user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('openTimeIn.id', $afternoonIn->id)
+            ->where('todayAttendance', [
+                'morning' => ['timeIn' => '8:02 AM', 'timeOut' => '12:01 PM'],
+                'afternoon' => ['timeIn' => '1:05 PM', 'timeOut' => null],
+            ])
+            ->reloadOnly(['openTimeIn', 'todayAttendance', 'recent'], function (Assert $refresh) use ($afternoonIn): void {
+                $refresh->where('openTimeIn.id', $afternoonIn->id)
+                    ->where('todayAttendance.afternoon.timeOut', null);
+            }));
+
+    AttendanceRecord::factory()->timeOutFor($afternoonIn)->create([
+        'recorded_at' => today()->setTime(17, 5),
+        'effective_at' => today()->setTime(17, 5),
+    ]);
+
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('openTimeIn', null)
+        ->where('todayAttendance', [
+            'morning' => ['timeIn' => '8:02 AM', 'timeOut' => '12:01 PM'],
+            'afternoon' => ['timeIn' => '1:05 PM', 'timeOut' => '5:05 PM'],
+        ]));
 });
 
 test('employee history and requests hide monitoring and internal reviews from historical records', function () {
