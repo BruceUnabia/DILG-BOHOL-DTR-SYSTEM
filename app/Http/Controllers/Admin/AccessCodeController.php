@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\RequestStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ReviewAccessCodeRequest;
 use App\Models\AccessCode;
+use App\Models\AccessCodeRequest;
 use App\Models\AccessCodeUse;
 use App\Models\AuditLog;
-use App\Models\Workplace;
+use App\Models\Employee;
+use App\Models\User;
 use App\Services\Attendance\AccessCodeService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,62 +25,98 @@ class AccessCodeController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
+        $workplace = $request->integer('workplace') ?: null;
+        $history = $request->boolean('history');
+        $tickets = AccessCodeRequest::query()
+            ->when($user->isClusterHead(), fn (Builder $query) => $query
+                ->where('workplace_id', $user->workplace_id)
+                ->whereRelation('employee', 'default_workplace_id', $user->workplace_id))
+            ->when($workplace, fn (Builder $query) => $query->where('workplace_id', $workplace));
 
         return Inertia::render('admin/access-codes/Index', [
-            'accessCodes' => AccessCode::query()
-                ->whereNull('permanent_workplace_id')
-                ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('workplace_id', $user->workplace_id))
-                ->with(['workplace:id,name', 'creator:id,name'])
-                ->latest('id')
-                ->limit(100)
-                ->get()
-                ->map(fn (AccessCode $code) => $this->present($code, $user->isHumanResources())),
-            'workplaces' => Workplace::query()->where('is_active', true)
-                ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereKey($user->workplace_id))
-                ->orderBy('name')->get(['id', 'name']),
-            'defaultHours' => config()->integer('dtr.access_code_ttl_hours'),
-            'selectedWorkplaceId' => $request->integer('workplace') ?: null,
+            'history' => $history,
+            'workplace' => $workplace,
+            'validHours' => config()->integer('dtr.access_code_ttl_hours'),
+            'pendingCount' => (clone $tickets)->where('status', RequestStatus::Pending)->count(),
+            'requests' => $tickets->with(['employee:id,full_name,employee_code', 'workplace:id,name', 'reviewer:id,name', 'accessCode'])
+                ->where('status', $history ? '!=' : '=', RequestStatus::Pending)
+                ->when($history, fn (Builder $query) => $query->latest('reviewed_at')->latest('id'), fn (Builder $query) => $query->oldest('id'))
+                ->paginate(15)->withQueryString()
+                ->through(fn (AccessCodeRequest $ticket) => [
+                    'id' => $ticket->id,
+                    'employee' => $ticket->employee->full_name,
+                    'employee_code' => $ticket->employee->employee_code,
+                    'workplace' => $ticket->workplace->name,
+                    'reason' => $ticket->reason,
+                    'created_at' => $ticket->created_at->toIso8601String(),
+                    'status' => $ticket->displayStatus(),
+                    'reviewer' => $ticket->reviewer?->name,
+                    'reviewed_at' => $ticket->reviewed_at?->toIso8601String(),
+                    'notes' => $ticket->review_notes,
+                    'code_id' => $ticket->accessCode?->id,
+                ]),
         ]);
     }
 
-    public function store(Request $request, AccessCodeService $accessCodes): RedirectResponse
+    public function review(ReviewAccessCodeRequest $request, AccessCodeRequest $accessRequest, AccessCodeService $codes): RedirectResponse
     {
-        $validated = $request->validate([
-            'workplace_id' => ['required', Rule::exists('workplaces', 'id')->where('is_active', true)],
-            'label' => ['nullable', 'string', 'max:255'],
-            'valid_for_hours' => ['required', 'integer', 'min:1', 'max:168'],
-        ]);
-        abort_unless($request->user()->canAccessWorkplace($request->integer('workplace_id')), 404);
+        $user = $request->user();
+        $approved = $request->validated('decision') === 'approve';
 
-        $accessCode = $accessCodes->generate(
-            Workplace::query()->whereKey($validated['workplace_id'])->firstOrFail(),
-            $request->user(),
-            $validated['label'] ?? null,
-            (int) $validated['valid_for_hours'],
-        );
+        DB::transaction(function () use ($accessRequest, $request, $codes, $user, $approved) {
+            $employee = Employee::query()->lockForUpdate()->findOrFail($accessRequest->employee_id);
+            $ticket = AccessCodeRequest::query()->lockForUpdate()->findOrFail($accessRequest->id);
+            abort_unless($user->canAccessWorkplace($ticket->workplace_id) && $user->canAccessWorkplace($employee->default_workplace_id), 404);
 
-        AuditLog::record('access_code.created', $accessCode, null, [
-            'code' => $accessCode->code,
-            'workplace_id' => $accessCode->workplace_id,
-            'expires_at' => $accessCode->expires_at?->toIso8601String(),
-        ]);
+            if ($ticket->status !== RequestStatus::Pending) {
+                throw ValidationException::withMessages(['decision' => 'Another reviewer already handled this request.']);
+            }
 
-        return to_route('admin.access-codes.show', $accessCode);
+            if ($approved && (! $ticket->workplace->is_active || ! $employee->is_active || ! $employee->user?->is_active
+                || $employee->user_id !== $ticket->user_id || $employee->default_workplace_id !== $ticket->workplace_id)) {
+                throw ValidationException::withMessages(['decision' => 'The account or workplace assignment changed. Reject this request and ask the employee to submit a new one.']);
+            }
+
+            $code = $approved ? $codes->generate($ticket, $user) : null;
+            $ticket->forceFill([
+                'status' => $approved ? RequestStatus::Approved : RequestStatus::Rejected,
+                'reviewed_by' => $user->id,
+                'reviewed_at' => now(),
+                'review_notes' => $request->validated('notes'),
+                'access_code_id' => $code?->id,
+            ])->save();
+
+            AuditLog::record('access_code.'.$ticket->status->value, $ticket, newValues: [
+                'employee_id' => $employee->id,
+                'access_code_id' => $code?->id,
+                'expires_at' => $code?->expires_at?->toIso8601String(),
+            ], workplaceId: $ticket->workplace_id);
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $approved ? 'Code sent to the employee’s attendance page.' : 'Request rejected.']);
+
+        return to_route('admin.access-codes.index', $request->only('workplace'));
     }
 
     public function show(Request $request, AccessCode $accessCode): Response
     {
         $user = $request->user();
-        abort_unless($accessCode->expires_at !== null && $user->canAccessWorkplace($accessCode->workplace_id), 404);
-        $accessCode->load(['workplace:id,name', 'creator:id,name']);
+        $this->authorizeCode($user, $accessCode);
 
         return Inertia::render('admin/access-codes/Show', [
-            'accessCode' => $this->present($accessCode, $user->isHumanResources()),
+            'accessCode' => [
+                'id' => $accessCode->id,
+                'employee' => $accessCode->accessRequest?->employee->full_name,
+                'label' => $accessCode->label,
+                'workplace' => $accessCode->workplace->name,
+                'created_by' => $accessCode->creator?->name,
+                'expires_at' => $accessCode->expires_at?->toIso8601String(),
+                'revoked_at' => $accessCode->revoked_at?->toIso8601String(),
+                'status' => $accessCode->accessRequest?->displayStatus() ?? 'retired',
+            ],
             ...($user->isHumanResources() ? ['uses' => $accessCode->uses()
                 ->with('employee:id,employee_code,full_name')
-                ->latest('id')
-                ->limit(100)
-                ->get()
+                ->latest('id')->limit(100)->get()
                 ->map(fn (AccessCodeUse $use) => [
                     'id' => $use->id,
                     'employee' => $use->employee ? $use->employee->employee_code.' - '.$use->employee->full_name : null,
@@ -88,38 +129,25 @@ class AccessCodeController extends Controller
 
     public function revoke(Request $request, AccessCode $accessCode, AccessCodeService $accessCodes): RedirectResponse
     {
-        abort_unless($accessCode->expires_at !== null && $request->user()->canAccessWorkplace($accessCode->workplace_id), 404);
-        $accessCodes->revoke($accessCode, $request->user());
+        DB::transaction(function () use ($request, $accessCode, $accessCodes) {
+            $code = AccessCode::query()->lockForUpdate()->findOrFail($accessCode->id);
+            $this->authorizeCode($request->user(), $code);
+            if (! $code->isActive() || $code->use_count > 0) {
+                throw ValidationException::withMessages(['code' => 'This code is no longer available.']);
+            }
 
-        AuditLog::record('access_code.revoked', $accessCode, ['revoked_at' => null], ['revoked_at' => $accessCode->revoked_at?->toIso8601String()]);
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Access code revoked.')]);
+            $accessCodes->revoke($code, $request->user());
+            AuditLog::record('access_code.revoked', $code, newValues: ['revoked_at' => $code->revoked_at?->toIso8601String()]);
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Access code revoked.']);
 
         return back();
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function present(AccessCode $code, bool $showUsage): array
+    private function authorizeCode(User $user, AccessCode $code): void
     {
-        return [
-            'id' => $code->id,
-            'code' => $code->code,
-            'label' => $code->label,
-            'workplace' => $code->workplace->name,
-            'created_by' => $code->creator?->name,
-            'created_at' => $code->created_at?->toIso8601String(),
-            'expires_at' => $code->expires_at?->toIso8601String(),
-            'revoked_at' => $code->revoked_at?->toIso8601String(),
-            'status' => match (true) {
-                $code->isRevoked() => 'revoked',
-                $code->isExpired() => 'expired',
-                default => 'active',
-            },
-            ...($showUsage ? [
-                'use_count' => $code->use_count,
-                'last_used_at' => $code->last_used_at?->toIso8601String(),
-            ] : []),
-        ];
+        abort_unless($code->permanent_workplace_id === null && $user->canAccessWorkplace($code->workplace_id)
+            && $user->canAccessWorkplace($code->accessRequest?->employee->default_workplace_id), 404);
     }
 }

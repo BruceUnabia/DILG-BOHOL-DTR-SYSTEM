@@ -8,6 +8,7 @@ use App\Enums\CorrectionType;
 use App\Enums\GeofenceStatus;
 use App\Enums\LocationSource;
 use App\Enums\RequestStatus;
+use App\Enums\UserRole;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
@@ -31,7 +32,7 @@ class ReviewCorrectionRequest
         return DB::transaction(function () use ($correction, $reviewer, $notes) {
             $this->lockForReview($correction, $reviewer);
 
-            if ($reviewer->isOfficeAdmin()) {
+            if ($reviewer->endorsesAttendanceRequests()) {
                 $previous = $correction->status;
                 $correction->forceFill([
                     'status' => RequestStatus::Endorsed,
@@ -92,6 +93,10 @@ class ReviewCorrectionRequest
 
         return DB::transaction(function () use ($correction, $reviewer, $reason) {
             $this->lockForReview($correction, $reviewer);
+            if ($correction->status !== RequestStatus::Endorsed) {
+                throw ValidationException::withMessages(['correction' => 'This request has no endorsement to return.']);
+            }
+
             $correction->forceFill([
                 'status' => RequestStatus::Returned,
                 'reviewed_by' => $reviewer->id,
@@ -111,10 +116,15 @@ class ReviewCorrectionRequest
     private function addMissingTimeIn(CorrectionRequest $correction): AttendanceRecord
     {
         $proposedTimeIn = $this->requireTime($correction->proposed_time);
+        $proposedTimeOut = $correction->proposed_end_time;
+        if ($proposedTimeOut !== null && $correction->employee->attendanceRole() === UserRole::FieldOfficer) {
+            $this->validateFieldOfficerPair($proposedTimeIn, $proposedTimeOut);
+        }
+
         $timeIn = $this->createCorrectionRecord($correction, AttendanceType::TimeIn, $proposedTimeIn);
 
-        if ($correction->proposed_end_time !== null) {
-            $this->createCorrectionRecord($correction, AttendanceType::TimeOut, $correction->proposed_end_time, $timeIn);
+        if ($proposedTimeOut !== null) {
+            $this->createCorrectionRecord($correction, AttendanceType::TimeOut, $proposedTimeOut, $timeIn);
         }
 
         return $timeIn;
@@ -139,9 +149,25 @@ class ReviewCorrectionRequest
     private function adjustTime(CorrectionRequest $correction): AttendanceRecord
     {
         $record = $this->requireRecord($correction);
+        $effectiveAt = $this->requireTime($correction->proposed_time);
+        if ($correction->employee->attendanceRole() === UserRole::FieldOfficer) {
+            $isTimeIn = $record->type === AttendanceType::TimeIn;
+            $paired = $isTimeIn ? $record->timeOut : $record->pairedTimeIn;
+            if ($paired !== null && ! $paired->isVoided()) {
+                $this->validateFieldOfficerPair(
+                    $isTimeIn ? $effectiveAt : $paired->effective_at,
+                    $isTimeIn ? $paired->effective_at : $effectiveAt,
+                );
+            }
+
+            if (! $effectiveAt->isSameDay($record->effective_at)) {
+                $this->validateFieldOfficerSlot($correction->employee, $record->type, $effectiveAt);
+            }
+        }
+
         $before = $record->effective_at->toIso8601String();
 
-        $record->forceFill(['effective_at' => $this->requireTime($correction->proposed_time)])->save();
+        $record->forceFill(['effective_at' => $effectiveAt])->save();
 
         AuditLog::record('attendance.adjusted', $record, ['effective_at' => $before], [
             'effective_at' => $record->effective_at->toIso8601String(),
@@ -187,6 +213,10 @@ class ReviewCorrectionRequest
         ?AttendanceRecord $pairedTimeIn = null,
     ): AttendanceRecord {
         $employee = $correction->employee;
+        if ($employee->attendanceRole() === UserRole::FieldOfficer) {
+            $this->validateFieldOfficerSlot($employee, $type, $effectiveAt);
+        }
+
         $workplaceId = $pairedTimeIn->workplace_id ?? $employee->default_workplace_id;
 
         if ($workplaceId === null) {
@@ -218,6 +248,26 @@ class ReviewCorrectionRequest
         return $record;
     }
 
+    private function validateFieldOfficerPair(CarbonInterface $arrival, CarbonInterface $departure): void
+    {
+        if (! $arrival->isSameDay($departure) || $departure->lt($arrival)) {
+            throw ValidationException::withMessages([
+                'correction' => 'Time-in and time-out must be in order on the same workday.',
+            ]);
+        }
+    }
+
+    private function validateFieldOfficerSlot(Employee $employee, AttendanceType $type, CarbonInterface $effectiveAt): void
+    {
+        if ($employee->attendanceOn($effectiveAt)->where('type', $type)->exists()) {
+            throw ValidationException::withMessages([
+                'correction' => $type === AttendanceType::TimeIn
+                    ? 'This Field Officer already has a time-in on that workday.'
+                    : 'This Field Officer already has a time-out on that workday.',
+            ]);
+        }
+    }
+
     private function requireRecord(CorrectionRequest $correction): AttendanceRecord
     {
         $record = $correction->attendanceRecord;
@@ -240,16 +290,13 @@ class ReviewCorrectionRequest
 
     private function lockForReview(CorrectionRequest $correction, User $reviewer): void
     {
-        $employee = Employee::query()->whereKey($correction->employee_id)->lockForUpdate()->firstOrFail();
-        abort_unless($reviewer->canAccessWorkplace($employee->default_workplace_id), 404);
+        $employee = Employee::query()->withinReviewAssignment($reviewer)->lockForUpdate()->findOrFail($correction->employee_id);
         $current = CorrectionRequest::query()->whereKey($correction->id)->lockForUpdate()->firstOrFail();
-        if ($current->attendance_record_id !== null) {
+        if ($reviewer->isOfficeAdmin() && $current->attendance_record_id !== null) {
             abort_unless($reviewer->canAccessWorkplace($current->attendanceRecord?->workplace_id), 404);
         }
 
-        $eligible = $reviewer->isOfficeAdmin() ? [RequestStatus::Pending, RequestStatus::Returned] : [RequestStatus::Endorsed];
-
-        if (! in_array($current->status, $eligible, true)) {
+        if (! $employee->requestAwaitsReview($reviewer, $current->status)) {
             throw ValidationException::withMessages(['correction' => 'This request is not awaiting your review.']);
         }
 

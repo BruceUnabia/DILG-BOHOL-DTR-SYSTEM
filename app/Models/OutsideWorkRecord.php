@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property string $activity_name
  * @property string $reason
  * @property Carbon $work_date
+ * @property Carbon|null $work_end_date
  * @property OfficialBusinessPeriod|null $period
  * @property string|null $start_time
  * @property string|null $end_time
@@ -34,11 +35,17 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Employee $employee
  */
-#[Fillable(['employee_id', 'activity_name', 'reason', 'work_date', 'start_time', 'end_time', 'period', 'location', 'remarks'])]
+#[Fillable(['employee_id', 'activity_name', 'reason', 'work_date', 'work_end_date', 'start_time', 'end_time', 'period', 'location', 'remarks'])]
 class OutsideWorkRecord extends Model
 {
     /** @use HasFactory<OutsideWorkRecordFactory> */
     use HasFactory;
+
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'reason' => '',
+        'location' => '',
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -49,6 +56,7 @@ class OutsideWorkRecord extends Model
     {
         return [
             'work_date' => 'date',
+            'work_end_date' => 'date',
             'status' => RequestStatus::class,
             'period' => OfficialBusinessPeriod::class,
             'reviewed_at' => 'datetime',

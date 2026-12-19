@@ -220,10 +220,8 @@ test('office admins manage scoped QR codes without monitoring metadata', functio
             ->missing('workplaces.0.latitude')
             ->missing('workplaces.0.geofence_radius_meters')
             ->missing('workplaces.0.attendance_records_count'));
-    $this->get(route('admin.access-codes.index'))
-        ->assertInertia(fn (Assert $page) => $page->missing('accessCodes.0.use_count')->missing('accessCodes.0.last_used_at'));
-    $this->get(route('admin.access-codes.show', $code))
-        ->assertInertia(fn (Assert $page) => $page->where('accessCode.code', $code->code)->missing('qrPayload')->missing('uses')->missing('accessCode.use_count'));
+    $this->get(route('admin.access-codes.index'))->assertForbidden();
+    $this->get(route('admin.access-codes.show', $code))->assertForbidden();
 });
 
 test('opening the QR link passes the scanned code to the dashboard', function () {
@@ -231,6 +229,8 @@ test('opening the QR link passes the scanned code to the dashboard', function ()
 
     $this->actingAs($employee->user)
         ->get(route('attendance.scan', ['c' => 'abc123']))
+        ->assertRedirect(route('dashboard'));
+    $this->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page->component('employee/Dashboard')->where('scannedCode', 'abc123'));
 });
 
@@ -287,20 +287,23 @@ test('the attendance detail page does not expose archived attendance photos', fu
         ->assertInertia(fn (Assert $page) => $page
             ->component('admin/attendance/Show')
             ->where('record.id', $photo->attendance_record_id)
+            ->where('photoUrl', null)
             ->missing('record.photo'));
+
+    $this->get(route('admin.attendance.photo', $photo->attendance_record_id))->assertNotFound();
 });
 
-test('the temporary access code page provides the manual code and its status', function () {
+test('the code detail shows status without exposing the personal code', function () {
     $admin = User::factory()->humanResources()->create();
-    $active = AccessCode::factory()->create();
-    $expired = AccessCode::factory()->expired()->create();
+    $active = AccessCode::factory()->issuedTo(employeeAt())->create();
+    $expired = AccessCode::factory()->issuedTo(employeeAt())->expired()->create();
 
     $this->actingAs($admin)
         ->get(route('admin.access-codes.show', $active))
         ->assertInertia(fn (Assert $page) => $page
             ->component('admin/access-codes/Show')
-            ->where('accessCode.code', $active->code)
-            ->where('accessCode.status', 'active')
+            ->missing('accessCode.code')
+            ->where('accessCode.status', 'approved')
             ->missing('qrPayload')
             ->missing('qrSvg'));
 

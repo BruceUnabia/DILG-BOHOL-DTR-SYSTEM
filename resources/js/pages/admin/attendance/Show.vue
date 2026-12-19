@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import AttendancePhoto from '@/components/dtr/AttendancePhoto.vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import GeofenceMap from '@/components/dtr/GeofenceMap.vue';
 import { Button } from '@/components/ui/button';
 import { formatDateTime, formatMeters } from '@/lib/dtr';
 import { index, show } from '@/routes/admin/attendance';
+import { show as showCode } from '@/routes/admin/access-codes';
 import { show as employeeProfile } from '@/routes/admin/employees';
 import type { AttendanceRecord, Workplace } from '@/types/dtr';
 
 const props = defineProps<{
     record: AttendanceRecord;
+    photoUrl: string | null;
     workplace: Workplace;
     device: {
         platform: string | null;
@@ -18,7 +21,7 @@ const props = defineProps<{
         device_uuid: string;
         first_seen_at: string;
     } | null;
-    accessCode: { id: number; code: string; label: string | null } | null;
+    accessCode: { id: number; label: string | null } | null;
     ipAddress: string | null;
     pairedRecord: {
         id: number;
@@ -58,9 +61,8 @@ const mapPoints = computed(() =>
 </script>
 
 <template>
-    <Head :title="record.transaction_number" />
-
     <div class="flex flex-col gap-4 p-4 md:p-6">
+        <Head :title="record.transaction_number" />
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <p class="text-sm text-muted-foreground">
@@ -117,14 +119,6 @@ const mapPoints = computed(() =>
                     <dl
                         class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm"
                     >
-                        <dt class="text-muted-foreground">Face verified</dt>
-                        <dd>
-                            {{
-                                record.face_verified_at
-                                    ? formatDateTime(record.face_verified_at)
-                                    : '—'
-                            }}
-                        </dd>
                         <dt class="text-muted-foreground">Workplace</dt>
                         <dd>{{ workplace.name }}</dd>
                         <dt class="text-muted-foreground">Source</dt>
@@ -184,12 +178,13 @@ const mapPoints = computed(() =>
                         </dd>
                         <template v-if="accessCode">
                             <dt class="text-muted-foreground">Access code</dt>
-                            <dd class="font-mono">
-                                {{ accessCode.code }}
-                                <span
-                                    v-if="accessCode.label"
-                                    class="font-sans text-muted-foreground"
-                                    >({{ accessCode.label }})</span
+                            <dd>
+                                <Link
+                                    :href="showCode(accessCode.id)"
+                                    class="text-primary underline"
+                                    >{{
+                                        accessCode.label ?? 'View code details'
+                                    }}</Link
                                 >
                             </dd>
                         </template>
@@ -227,15 +222,24 @@ const mapPoints = computed(() =>
                 </div>
             </section>
 
-            <!-- Map -->
             <section class="space-y-2">
+                <figure
+                    v-if="photoUrl"
+                    class="space-y-2 rounded-xl border bg-card p-4"
+                >
+                    <figcaption class="text-sm font-semibold">
+                        Attendance photo · {{ record.photo_location }}
+                    </figcaption>
+                    <AttendancePhoto :key="photoUrl" :url="photoUrl" />
+                </figure>
                 <GeofenceMap
                     :workplaces="[workplace]"
                     :points="mapPoints"
                     height-class="h-[420px]"
                 />
                 <p class="text-xs text-muted-foreground">
-                    Blue circle: geofence radius. Dot: recorded position.
+                    The blue circle shows the workplace boundary. The dot marks
+                    the recorded position.
                 </p>
             </section>
         </div>

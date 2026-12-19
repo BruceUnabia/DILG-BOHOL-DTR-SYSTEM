@@ -4,6 +4,7 @@ import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import StatTile from '@/components/dtr/StatTile.vue';
 import { formatDateTime, formatMeters, todayDate } from '@/lib/dtr';
 import { dashboard } from '@/routes/admin';
+import { index as accessCodes } from '@/routes/admin/access-codes';
 import {
     index as attendance,
     show as showRecord,
@@ -27,6 +28,7 @@ defineProps<{
         outsideToday: number;
         unverifiedToday: number;
         pendingCorrections: number;
+        pendingAccessCodes: number | null;
         pendingOutsideWork: number;
     };
     recentRecords: { data: AttendanceRecord[] };
@@ -39,15 +41,14 @@ const todayQuery = { date_from: today, date_to: today };
 </script>
 
 <template>
-    <Head title="Admin dashboard" />
-
     <div class="flex flex-col gap-6 p-4 md:p-6">
+        <Head title="Admin dashboard" />
         <div>
             <h1 class="text-xl font-semibold tracking-tight">
                 Attendance overview
             </h1>
             <p class="text-sm text-muted-foreground">
-                Today's activity, and location flags.
+                Today's attendance, location flags and requests for review.
             </p>
         </div>
 
@@ -128,7 +129,19 @@ const todayQuery = { date_from: today, date_to: today };
                 <h2 class="border-b px-4 py-2.5 text-sm font-semibold">
                     Pending requests
                 </h2>
-                <div class="grid grid-cols-2 divide-x">
+                <div
+                    class="grid divide-x"
+                    :class="
+                        auth.isHumanResources ? 'grid-cols-3' : 'grid-cols-2'
+                    "
+                >
+                    <StatTile
+                        v-if="stats.pendingAccessCodes !== null"
+                        label="Access codes"
+                        :value="stats.pendingAccessCodes"
+                        tone="yellow"
+                        :href="accessCodes()"
+                    />
                     <StatTile
                         label="Corrections"
                         :value="stats.pendingCorrections"

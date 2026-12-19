@@ -3,6 +3,7 @@
 use App\Enums\AccessCodeUseResult;
 use App\Enums\UserRole;
 use App\Models\AccessCode;
+use App\Models\AccessCodeRequest;
 use App\Models\AccessCodeUse;
 use App\Models\User;
 use App\Models\Workplace;
@@ -42,12 +43,26 @@ test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary
     $this->get(route('admin.workplaces.qr-preview', $otherWorkplace))->assertNotFound();
     $this->actingAs($admin)->get(route('admin.workplaces.qr', ['workplace' => $otherWorkplace, 'format' => 'png']))
         ->assertNotFound();
-    $this->post(route('admin.access-codes.store'), ['workplace_id' => $otherWorkplace->id, 'valid_for_hours' => 12])
-        ->assertNotFound();
+    $this->post(route('admin.access-codes.index'), ['workplace_id' => $otherWorkplace->id, 'valid_for_hours' => 12])
+        ->assertMethodNotAllowed();
     $this->actingAs(User::factory()->create(['role' => UserRole::ProvincialDirector]))
         ->get(route('admin.workplaces.qr', ['workplace' => $workplace, 'format' => 'png']))
         ->assertForbidden();
     $this->get(route('admin.workplaces.qr-preview', $workplace))->assertForbidden();
+});
+
+test('printed workplace QR links use the configured deployment URL', function () {
+    config(['app.url' => 'https://attendance.example.test/dtr/']);
+    $workplace = Workplace::factory()->create();
+    $hr = User::factory()->humanResources()->create();
+    $downloadPath = route('admin.workplaces.qr', ['workplace' => $workplace, 'format' => 'csv'], absolute: false);
+
+    $download = $this->actingAs($hr)->get('http://backoffice.example.test'.$downloadPath);
+
+    $download->assertDownload("workplace-{$workplace->id}-qr.csv");
+    expect($download->streamedContent())
+        ->toContain('https://attendance.example.test/dtr/attend?c='.AccessCode::sole()->token)
+        ->not->toContain('backoffice.example.test');
 });
 
 test('a valid QR token unlocks attendance and is logged', function () {
@@ -69,7 +84,7 @@ test('the full QR URL and the lowercase short code are both accepted', function 
     $employee = employeeAt();
     $accessCode = $format === 'url'
         ? AccessCode::factory()->permanentFor($employee->defaultWorkplace)->create()
-        : AccessCode::factory()->for($employee->defaultWorkplace, 'workplace')->create();
+        : AccessCode::factory()->issuedTo($employee)->create();
 
     $submitted = $format === 'url'
         ? route('attendance.scan', ['c' => $accessCode->token])
@@ -82,7 +97,7 @@ test('the full QR URL and the lowercase short code are both accepted', function 
 
 test('temporary access codes cannot be redeemed through a QR scan', function () {
     $employee = employeeAt();
-    $accessCode = AccessCode::factory()->for($employee->defaultWorkplace, 'workplace')->create();
+    $accessCode = AccessCode::factory()->issuedTo($employee)->create();
 
     $this->actingAs($employee->user);
     foreach ([
@@ -103,10 +118,13 @@ test('temporary access codes cannot be redeemed through a QR scan', function () 
 test('unusable codes are rejected with a reason and the attempt is logged', function (string $state, AccessCodeUseResult $expected) {
     $employee = employeeAt();
     $accessCode = match ($state) {
-        'expired' => AccessCode::factory()->expired()->create(),
-        'revoked' => AccessCode::factory()->revoked()->create(),
-        'inactive workplace' => AccessCode::factory()->for(Workplace::factory()->inactive())->create(),
+        'expired' => AccessCode::factory()->issuedTo($employee)->expired()->create(),
+        'revoked' => AccessCode::factory()->issuedTo($employee)->revoked()->create(),
+        'inactive workplace' => AccessCode::factory()->issuedTo($employee)->create(),
     };
+    if ($state === 'inactive workplace') {
+        $employee->defaultWorkplace->update(['is_active' => false]);
+    }
 
     $this->actingAs($employee->user)
         ->postJson(route('attendance.access'), ['code' => $accessCode->code])
@@ -138,14 +156,15 @@ test('a code expires after the default 12 hours', function () {
     $admin = User::factory()->humanResources()->create();
     $workplace = Workplace::factory()->create();
 
+    $employee = employeeAt($workplace);
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
     $this->actingAs($admin)
-        ->post(route('admin.access-codes.store'), ['workplace_id' => $workplace->id, 'valid_for_hours' => 12])
+        ->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])
         ->assertRedirect();
 
     $accessCode = AccessCode::sole();
     expect($accessCode->expires_at->toDateTimeString())->toBe(now()->addHours(12)->toDateTimeString());
 
-    $employee = employeeAt($workplace);
     $this->travel(12)->hours();
     $this->travel(1)->second();
 
@@ -172,8 +191,9 @@ test('employees cannot generate or revoke access codes', function () {
     $employee = employeeAt();
     $accessCode = AccessCode::factory()->create();
 
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
     $this->actingAs($employee->user)
-        ->post(route('admin.access-codes.store'), ['workplace_id' => $accessCode->workplace_id, 'valid_for_hours' => 12])
+        ->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])
         ->assertForbidden();
 
     $this->actingAs($employee->user)

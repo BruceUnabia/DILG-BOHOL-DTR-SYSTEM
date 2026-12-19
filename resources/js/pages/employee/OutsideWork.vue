@@ -17,8 +17,8 @@ defineProps<{
     records: {
         id: number;
         activity_name: string;
-        reason: string;
         work_date: string;
+        work_end_date: string | null;
         period: string;
         location: string;
         status: RequestStatus;
@@ -38,16 +38,15 @@ function attachmentError(errors: Record<string, string>): string | undefined {
             key === 'attachment_version',
     )?.[1];
 }
-
-const textareaClass =
-    'min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm';
 </script>
 
 <template>
-    <div class="space-y-4">
+    <div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
         <Head title="Official Business" />
-        <div>
-            <h1 class="text-lg font-semibold">Official Business (OB)</h1>
+        <div class="lg:col-span-2">
+            <h1 class="text-xl font-semibold tracking-tight">
+                Official Business
+            </h1>
             <p class="text-sm text-muted-foreground">
                 Log official work done away from the workplace.
             </p>
@@ -57,32 +56,22 @@ const textareaClass =
             v-bind="store.form()"
             reset-on-success
             error-bag="ob-submit"
-            class="space-y-3 rounded-xl border bg-card p-4"
+            class="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5"
             v-slot="{ errors, processing }"
         >
             <div class="grid gap-1.5">
-                <Label for="activity_name">Activity or event</Label>
+                <Label for="activity_name">Activity and location</Label>
                 <Input
                     id="activity_name"
                     name="activity_name"
                     required
-                    placeholder="e.g. Client site visit"
+                    placeholder="Municipal planning meeting at City Hall"
                 />
                 <InputError :message="errors.activity_name" />
             </div>
-            <div class="grid gap-1.5">
-                <Label for="reason">Reason</Label>
-                <textarea
-                    id="reason"
-                    name="reason"
-                    required
-                    :class="textareaClass"
-                />
-                <InputError :message="errors.reason" />
-            </div>
             <div class="grid gap-3 min-[400px]:grid-cols-2">
                 <div class="grid gap-1.5">
-                    <Label for="work_date">Date</Label>
+                    <Label for="work_date">Start date</Label>
                     <Input
                         id="work_date"
                         name="work_date"
@@ -91,7 +80,15 @@ const textareaClass =
                         required
                     />
                 </div>
-                <label class="grid gap-1.5 text-sm">
+                <div class="grid gap-1.5">
+                    <Label for="work_end_date">End date (optional)</Label>
+                    <Input
+                        id="work_end_date"
+                        name="work_end_date"
+                        type="date"
+                    />
+                </div>
+                <label class="grid gap-1.5 text-sm min-[400px]:col-span-2">
                     Period
                     <select
                         name="period"
@@ -104,12 +101,11 @@ const textareaClass =
                     </select>
                 </label>
             </div>
-            <InputError :message="errors.work_date || errors.period" />
-            <div class="grid gap-1.5">
-                <Label for="location">Location</Label>
-                <Input id="location" name="location" required />
-                <InputError :message="errors.location" />
-            </div>
+            <InputError
+                :message="
+                    errors.work_date || errors.work_end_date || errors.period
+                "
+            />
             <div class="grid gap-1.5">
                 <Label for="ob-attachments">Supporting files (optional)</Label>
                 <input
@@ -121,7 +117,7 @@ const textareaClass =
                     multiple
                 />
                 <p class="text-xs text-muted-foreground">
-                    Up to 3 PDF, JPG, PNG, DOCX, or XLSX files, 2 MB each.
+                    Up to 3 PDF, JPG, PNG, DOCX, or XLSX files, 5 MB each.
                 </p>
                 <InputError :message="attachmentError(errors)" />
             </div>
@@ -137,11 +133,11 @@ const textareaClass =
                 type="submit"
                 class="h-11 w-full"
                 :disabled="processing || !online"
-                >Submit</Button
+                >Submit for review</Button
             >
         </Form>
 
-        <section class="rounded-xl border bg-card">
+        <section class="min-w-0 rounded-xl border bg-card wrap-anywhere">
             <h2 class="border-b px-4 py-3 text-sm font-semibold">
                 My submissions
             </h2>
@@ -164,9 +160,22 @@ const textareaClass =
                         <RequestStatusBadge :status="record.status" />
                     </div>
                     <p class="text-xs text-muted-foreground">
-                        {{ formatShortDate(record.work_date) }} ·
-                        {{ record.period }} ·
-                        {{ record.location }}
+                        {{ formatShortDate(record.work_date) }}
+                        <template
+                            v-if="
+                                record.work_end_date &&
+                                record.work_end_date !== record.work_date
+                            "
+                        >
+                            –
+                            {{
+                                formatShortDate(record.work_end_date)
+                            }}</template
+                        >
+                        · {{ record.period
+                        }}<template v-if="record.location">
+                            · {{ record.location }}</template
+                        >
                     </p>
                     <ul
                         v-if="record.attachments.length"
@@ -236,7 +245,7 @@ const textareaClass =
                                 multiple
                             />
                             <p class="text-xs text-muted-foreground">
-                                Keep or upload up to 3 files total, 2 MB each.
+                                Keep or upload up to 3 files total, 5 MB each.
                             </p>
                             <InputError :message="attachmentError(errors)" />
                             <Button

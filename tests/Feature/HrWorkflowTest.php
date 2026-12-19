@@ -65,7 +65,7 @@ test('HR can return an endorsement with a reason and office can re-endorse it', 
     $this->actingAs($admin)->post($route, ['decision' => 'approve', 'notes' => 'Date confirmed'])->assertRedirect();
     expect($record->fresh()->status)->toBe(RequestStatus::Endorsed);
 
-    $this->actingAs($hr)->get(route('admin.audit-logs.index'))->assertInertia(fn (Assert $page) => $page
+    $this->actingAs($hr)->get(route('admin.audit-logs.index', ['actor_role' => 'admin']))->assertInertia(fn (Assert $page) => $page
         ->where('filters.actor_role', 'admin')->has('logs.data', 2));
     $this->get(route('admin.audit-logs.index', ['actor_role' => 'all', 'workplace_id' => $employee->default_workplace_id]))
         ->assertInertia(fn (Assert $page) => $page->has('logs.data', 3));

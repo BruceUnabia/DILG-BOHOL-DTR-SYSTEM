@@ -22,7 +22,6 @@ final readonly class AttendanceTicket
         public int $accessCodeId,
         public int $workplaceId,
         public CarbonInterface $expiresAt,
-        public string $faceTurn,
     ) {}
 
     public static function issue(Session $session, Employee $employee, AccessCode $accessCode): self
@@ -32,7 +31,6 @@ final readonly class AttendanceTicket
             $accessCode->id,
             $accessCode->workplace_id,
             now()->addMinutes(config()->integer('dtr.attendance_ticket_minutes')),
-            random_int(0, 1) === 0 ? 'left' : 'right',
         );
 
         $session->put(self::SESSION_KEY, [
@@ -40,7 +38,6 @@ final readonly class AttendanceTicket
             'access_code_id' => $ticket->accessCodeId,
             'workplace_id' => $ticket->workplaceId,
             'expires_at' => $ticket->expiresAt->getTimestamp(),
-            'face_turn' => $ticket->faceTurn,
         ]);
 
         return $ticket;
@@ -53,8 +50,7 @@ final readonly class AttendanceTicket
     {
         $data = $session->get(self::SESSION_KEY);
 
-        if (! is_array($data) || ($data['employee_id'] ?? null) !== $employee->id
-            || ! in_array($data['face_turn'] ?? null, ['left', 'right'], true)) {
+        if (! is_array($data) || ($data['employee_id'] ?? null) !== $employee->id) {
             return null;
         }
 
@@ -66,7 +62,7 @@ final readonly class AttendanceTicket
             return null;
         }
 
-        return new self($employee->id, (int) $data['access_code_id'], (int) $data['workplace_id'], $expiresAt, $data['face_turn']);
+        return new self($employee->id, (int) $data['access_code_id'], (int) $data['workplace_id'], $expiresAt);
     }
 
     public static function consume(Session $session): void

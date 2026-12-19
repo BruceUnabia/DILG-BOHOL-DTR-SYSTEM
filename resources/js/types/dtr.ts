@@ -32,7 +32,7 @@ export type AttendanceSummary = {
 };
 
 export type AttendanceRecord = AttendanceSummary & {
-    face_verified_at: string | null;
+    photo_location?: string;
     latitude: number | null;
     longitude: number | null;
     gps_accuracy_meters: number | null;
@@ -46,6 +46,8 @@ export type AttendanceRecord = AttendanceSummary & {
 };
 
 export type CorrectionRequest = {
+    can_review?: boolean;
+    can_return?: boolean;
     id: number;
     type: string;
     type_label: string;
@@ -110,6 +112,17 @@ export type ResourcePage<T> = {
 };
 
 export type DailyTimeRecordDay = {
+    evidence?: {
+        id: number;
+        transaction: string;
+        type: string;
+        source: string;
+        recorded: string;
+        effective: string;
+        workplace: string;
+        distance: number | null;
+        photo: string | null;
+    }[];
     day: number;
     date: string;
     punches: [string, string, string, string];

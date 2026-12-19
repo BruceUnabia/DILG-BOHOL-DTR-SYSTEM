@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
+import { index as googleDrive } from '@/routes/admin/google-drive';
 import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -24,6 +25,10 @@ const sidebarNavItems: NavItem[] = [
         href: editAppearance(),
     },
 ];
+
+if (usePage().props.auth.isHumanResources) {
+    sidebarNavItems.push({ title: 'Google Drive', href: googleDrive() });
+}
 
 const { isCurrentOrParentUrl } = useCurrentUrl();
 </script>

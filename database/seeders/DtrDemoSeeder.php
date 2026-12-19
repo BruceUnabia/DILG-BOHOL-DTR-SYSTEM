@@ -4,15 +4,16 @@ namespace Database\Seeders;
 
 use App\Enums\AttendanceSource;
 use App\Enums\AttendanceType;
-use App\Enums\CorrectionType;
 use App\Enums\GeofenceStatus;
 use App\Enums\LocationSource;
 use App\Enums\OfficialBusinessPeriod;
 use App\Enums\RequestStatus;
 use App\Enums\UserRole;
+use App\Models\AccessCodeRequest;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\OutsideWorkRecord;
 use App\Models\User;
 use App\Models\Workplace;
 use App\Services\Attendance\AccessCodeService;
@@ -34,71 +35,39 @@ class DtrDemoSeeder extends Seeder
         }
 
         $today = today();
-        $start = $today->subWeekdays(5);
-
-        DB::transaction(function () use ($codes, $geofence, $today, $start) {
+        DB::transaction(function () use ($codes, $geofence, $today) {
             $provincial = $this->workplace('Demo Provincial Office', 'Simulated site in Tagbilaran City', 9.6516, 123.8675);
             $field = $this->workplace('Demo Field Office', 'Simulated site in Tubigon', 9.9535, 123.9610);
             $hr = $this->account('HRDemo', UserRole::HumanResources);
             $this->account('PDDemo', UserRole::ProvincialDirector);
-            $admin = $this->account('AdminDemo', UserRole::Admin, $provincial);
-            $employee = $this->account('UserDemo', UserRole::Employee);
+            $fieldOfficerAccount = $this->account('FODemo', UserRole::FieldOfficer);
+            $clusterHead = $this->account('CHDemo', UserRole::ClusterHead, $field);
+            $opdAccount = $this->account('OPDDemo', UserRole::Opd);
             $this->retirePreviousLogins();
 
-            $ana = $this->employee('DEMO-001', 'Ana Reyes (Demo)', 'Administrative Assistant', $provincial, $employee);
-            $marco = $this->employee('DEMO-002', 'Marco Lim (Demo)', 'Records Officer', $provincial);
-            $lia = $this->employee('DEMO-003', 'Lia Torres (Demo)', 'Field Officer', $field);
+            $fieldOfficer = $this->employee('DEMO-004', 'Eva Cruz (Demo)', 'Field Officer', $field, $fieldOfficerAccount);
+            $opdEmployee = $this->employee('DEMO-005', 'Ramon Santos (Demo)', 'OPD', $provincial, $opdAccount);
 
             foreach ([$provincial, $field] as $workplace) {
                 $codes->permanent($workplace, $hr);
-                if (! $workplace->accessCodes()->where('label', 'Demo temporary code')->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
-                    $codes->generate($workplace, $hr, 'Demo temporary code');
-                }
             }
+
+            AccessCodeRequest::firstOrCreate([
+                'employee_id' => $fieldOfficer->id,
+                'user_id' => $fieldOfficerAccount->id,
+                'workplace_id' => $field->id,
+            ], ['reason' => 'The posted QR code is damaged.']);
 
             $recent = $today->subWeekdays(1);
             $fourPunchDay = $today->subWeekdays(2);
-            $afternoonBusiness = $today->subWeekdays(3);
-            $morningBusiness = $today->subWeekdays(4);
+            $this->day($fieldOfficer, $field, $recent, ['08:10', '17:05'], GeofenceStatus::Outside, $geofence);
+            $this->day($opdEmployee, $provincial, $recent, ['08:02', '17:01'], GeofenceStatus::Within, $geofence);
 
-            $this->day($ana, $provincial, $fourPunchDay, ['08:05', '12:03', '13:04', '17:09'], GeofenceStatus::Within, $geofence);
-            $this->day($ana, $provincial, $morningBusiness, ['13:02', '17:06'], GeofenceStatus::Within, $geofence);
-            $this->day($ana, $provincial, $afternoonBusiness, ['08:00', '11:58'], GeofenceStatus::Within, $geofence);
-            $this->day($ana, $provincial, $recent, ['08:11', '17:12'], GeofenceStatus::Outside, $geofence);
-            $this->day($marco, $provincial, $recent, ['08:02', '17:02'], GeofenceStatus::Within, $geofence);
-            $this->day($lia, $field, $recent, ['08:04', '17:15'], GeofenceStatus::Within, $geofence);
-            $this->day($lia, $field, $fourPunchDay, ['08:09', '17:05'], GeofenceStatus::Outside, $geofence);
-
-            if (! $marco->attendanceRecords()->whereDate('recorded_at', $today->toDateString())->exists() && $marco->openTimeIn() === null) {
-                $this->punch($marco, $provincial, now()->startOfMinute(), GeofenceStatus::Unverified, $geofence);
-            }
-
-            $this->business($ana, $start, 'Municipal site inspection', 'Demo municipal hall', OfficialBusinessPeriod::WholeDay, RequestStatus::Approved, $admin, $hr);
-            $this->business($ana, $morningBusiness, 'Barangay records review', 'Demo barangay hall', OfficialBusinessPeriod::Morning, RequestStatus::Approved, $admin, $hr);
-            $this->business($ana, $afternoonBusiness, 'Provincial coordination meeting', 'Demo conference room', OfficialBusinessPeriod::Afternoon, RequestStatus::Approved, $admin, $hr);
-            $this->business($ana, $today->addDay(), 'Office coordination visit', 'Demo Bohol partner office', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $admin, $hr);
-            $this->business($marco, $today, 'Records handover', 'Demo records center', OfficialBusinessPeriod::Afternoon, RequestStatus::Endorsed, $admin, $hr);
-            $this->business($lia, $today, 'Field training workshop', 'Demo Tubigon training venue', OfficialBusinessPeriod::WholeDay, RequestStatus::Pending, $admin, $hr);
-
-            $ana->correctionRequests()->firstOrCreate(
-                ['reason' => 'Demo correction: QR scanner was unavailable.'],
-                ['type' => CorrectionType::MissingTimeIn, 'proposed_time' => $recent->setTime(13, 0), 'status' => RequestStatus::Pending],
-            );
-            $marco->correctionRequests()->firstOrCreate(
-                ['reason' => 'Demo correction: morning punch was missed.'],
-                [
-                    'type' => CorrectionType::MissingTimeIn,
-                    'proposed_time' => $fourPunchDay->setTime(8, 0),
-                    'proposed_end_time' => $fourPunchDay->setTime(17, 0),
-                    'status' => RequestStatus::Endorsed,
-                    'endorsed_by' => $admin->id,
-                    'endorsed_at' => now(),
-                    'endorsement_notes' => 'Demo office review complete.',
-                ],
-            );
+            $this->business($fieldOfficer, $today, 'Barangay field visit', 'Demo barangay hall', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $clusterHead, $hr);
+            $this->business($fieldOfficer, $today, 'Municipal project inspection', 'Demo municipal site', OfficialBusinessPeriod::Afternoon, RequestStatus::Endorsed, $clusterHead, $hr);
+            $this->business($opdEmployee, $today, 'Provincial office coordination', 'Demo provincial conference room', OfficialBusinessPeriod::Morning, RequestStatus::Pending, null, $hr);
+            $this->business($opdEmployee, $fourPunchDay, 'Interoffice records handover', 'Demo records center', OfficialBusinessPeriod::WholeDay, RequestStatus::Approved, null, $hr);
         });
-
-        $this->command?->info('Demo DTR range for DEMO-001: '.$start->toDateString().' to '.$today->toDateString());
     }
 
     private function workplace(string $name, string $address, float $latitude, float $longitude): Workplace
@@ -146,7 +115,13 @@ class DtrDemoSeeder extends Seeder
             ->filter(fn (User $user) => $user->name === $originalAccounts[$user->email] && Hash::check('password', $user->password));
 
         $previousUsers = User::query()
-            ->whereIn('email', ['field-admin@dilg-demo.test', 'employee-2@dilg-demo.test', 'field-employee@dilg-demo.test'])
+            ->whereIn('email', [
+                'admin@dilg-demo.test',
+                'employee@dilg-demo.test',
+                'field-admin@dilg-demo.test',
+                'employee-2@dilg-demo.test',
+                'field-employee@dilg-demo.test',
+            ])
             ->where('is_active', true)
             ->get();
 
@@ -155,14 +130,19 @@ class DtrDemoSeeder extends Seeder
         }
     }
 
-    private function employee(string $code, string $name, string $position, Workplace $workplace, ?User $user = null): Employee
+    private function employee(string $code, string $name, string $position, Workplace $workplace, User $user): Employee
     {
-        return Employee::query()->firstOrCreate(['employee_code' => $code], [
-            'user_id' => $user?->id,
+        $employee = Employee::query()->firstOrNew(['employee_code' => $code], [
             'full_name' => $name,
             'position' => $position,
-            'default_workplace_id' => $workplace->id,
         ]);
+        $employee->fill([
+            'user_id' => $user->id,
+            'default_workplace_id' => $workplace->id,
+            'is_active' => true,
+        ])->save();
+
+        return $employee;
     }
 
     /** @param list<string> $times */
@@ -211,32 +191,47 @@ class DtrDemoSeeder extends Seeder
         return $record;
     }
 
-    private function business(Employee $employee, CarbonInterface $date, string $activity, string $location, OfficialBusinessPeriod $period, RequestStatus $status, User $admin, User $hr): void
+    private function business(Employee $employee, CarbonInterface $date, string $activity, string $location, OfficialBusinessPeriod $period, RequestStatus $status, ?User $endorser, User $hr): void
     {
         $approved = $status === RequestStatus::Approved;
-        $endorsed = $approved || $status === RequestStatus::Endorsed;
+        $endorsedBy = $approved || $status === RequestStatus::Endorsed ? $endorser : null;
         $record = $employee->outsideWorkRecords()->firstOrCreate(['activity_name' => $activity], [
             'work_date' => $date,
             'reason' => 'Fictional activity for the DTR demo.',
             'location' => $location,
             'period' => $period,
             'status' => $status,
-            'endorsed_by' => $endorsed ? $admin->id : null,
-            'endorsed_at' => $endorsed ? now()->subMinutes(10) : null,
-            'endorsement_notes' => $endorsed ? 'Demo office review complete.' : null,
+            'endorsed_by' => $endorsedBy?->id,
+            'endorsed_at' => $endorsedBy === null ? null : now()->subMinutes(10),
+            'endorsement_notes' => $endorsedBy === null ? null : 'Demo endorsement complete.',
             'reviewed_by' => $approved ? $hr->id : null,
             'reviewed_at' => $approved ? now() : null,
             'review_notes' => $approved ? 'Demo HR confirmation complete.' : null,
         ]);
 
-        if ($record->wasRecentlyCreated && $endorsed) {
-            AuditLog::record('outside_work.endorsed', $record, ['status' => 'pending'], ['status' => 'endorsed'])
-                ->forceFill(['user_id' => $admin->id])->save();
+        if ($endorsedBy !== null) {
+            $this->recordBusinessReview($record, $endorsedBy, RequestStatus::Pending, RequestStatus::Endorsed);
         }
 
-        if ($record->wasRecentlyCreated && $approved) {
-            AuditLog::record('outside_work.approved', $record, ['status' => 'endorsed'], ['status' => 'approved'])
-                ->forceFill(['user_id' => $hr->id])->save();
+        if ($approved) {
+            $previousStatus = $endorsedBy === null ? RequestStatus::Pending : RequestStatus::Endorsed;
+            $this->recordBusinessReview($record, $hr, $previousStatus, RequestStatus::Approved);
         }
+    }
+
+    private function recordBusinessReview(OutsideWorkRecord $record, User $actor, RequestStatus $previousStatus, RequestStatus $status): void
+    {
+        $action = 'outside_work.'.$status->value;
+        if ($record->wasRecentlyCreated) {
+            AuditLog::record($action, $record, ['status' => $previousStatus->value], ['status' => $status->value], actor: $actor);
+
+            return;
+        }
+
+        AuditLog::query()->whereMorphedTo('auditable', $record)
+            ->where('user_id', $actor->id)
+            ->where('action', $action)
+            ->whereNull('actor_role')
+            ->update(['actor_role' => $actor->role->value, 'workplace_id' => $record->employee->default_workplace_id]);
     }
 }

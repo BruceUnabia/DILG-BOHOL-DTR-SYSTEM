@@ -32,8 +32,8 @@ class AttendanceRecordResource extends JsonResource
             'effective_at' => $this->effective_at->toIso8601String(),
             'is_adjusted' => ! $this->effective_at->equalTo($this->recorded_at),
             ...($user?->can('monitor-attendance') === true ? [
-                'face_verified_at' => $this->face_verified_at?->toIso8601String(),
                 'latitude' => $this->latitude,
+                'photo_location' => $this->when($this->resource->relationLoaded('photo'), fn () => $this->photo?->locationLabel() ?? 'No photo'),
                 'longitude' => $this->longitude,
                 'gps_accuracy_meters' => $this->gps_accuracy_meters,
                 'distance_meters' => $this->distance_meters,
@@ -56,7 +56,7 @@ class AttendanceRecordResource extends JsonResource
             ]),
             'missing_time_out' => $this->when($this->resource->relationLoaded('timeOut'), fn () => $this->type === AttendanceType::TimeIn
                 && ! $this->isVoided()
-                && $this->recorded_at->lt(today())
+                && $this->effective_at->lt(today())
                 && ($this->timeOut === null || $this->timeOut->isVoided())),
             'latest_correction_status' => $this->whenLoaded('latestCorrectionRequest', fn () => $this->latestCorrectionRequest?->status->value),
             'has_time_out' => $this->whenLoaded('timeOut', fn () => $this->timeOut !== null && ! $this->timeOut->isVoided()),

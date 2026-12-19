@@ -8,31 +8,31 @@
 :root.dilg-theme {
     color-scheme: light;
     background-color: var(--background);
-    --field: #eff4f8;
-    --background: #dce5ed;
-    --foreground: #0d1d36;
-    --card: #e6edf3;
+    --field: #fff;
+    --background: #f4f7fb;
+    --foreground: #14253c;
+    --card: #fff;
     --card-foreground: #0d1d36;
-    --popover: #edf3f8;
+    --popover: #fff;
     --popover-foreground: #0d1d36;
-    --primary: #103f70;
+    --primary: #174c88;
     --primary-foreground: #fff;
-    --secondary: #bfd5ef;
+    --secondary: #e5effc;
     --secondary-foreground: var(--primary);
-    --muted: #d4e0ea;
-    --muted-foreground: #3c5069;
-    --accent: #bfd5ef;
+    --muted: #eef3f8;
+    --muted-foreground: #52657b;
+    --accent: #eaf2fb;
     --accent-foreground: #103f70;
-    --border: #b6c8d9;
-    --input: #97b0c8;
+    --border: #dbe4ee;
+    --input: #b5c5d6;
     --ring: #4275b9;
-    --sidebar: #ccdae6;
+    --sidebar: #fff;
     --sidebar-foreground: #10213a;
     --sidebar-primary: #103f70;
     --sidebar-primary-foreground: #fff;
-    --sidebar-accent: #bfd5ef;
+    --sidebar-accent: #e5effc;
     --sidebar-accent-foreground: #103f70;
-    --sidebar-border: #b6c8d9;
+    --sidebar-border: #dbe4ee;
     --sidebar-ring: #4275b9;
 }
 
@@ -190,8 +190,22 @@
 }
 
 .dilg-theme [data-slot='sidebar-inset'] h1 {
-    font-size: clamp(1.5rem, 2vw, 1.875rem);
+    font-size: clamp(1.375rem, 2vw, 1.75rem);
     line-height: 1.2;
+    letter-spacing: -0.025em;
+}
+.dilg-theme [data-slot='sidebar-inset'] > header {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+}
+.dilg-theme [data-sidebar='menu-button'][data-size='default'] {
+    min-height: 2.5rem;
+    gap: 0.75rem;
+}
+.dilg-theme [data-sidebar='group-label'] {
+    margin-top: 0.5rem;
+    color: var(--muted-foreground);
+    font-weight: 600;
 }
 .dilg-theme [data-sidebar='menu-button'][data-active='true'] {
     background: var(--secondary);
@@ -200,6 +214,13 @@
 }
 .dilg-theme table {
     font-variant-numeric: tabular-nums;
+}
+.dilg-theme :is(select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+}
+.dilg-theme [data-slot='sidebar-inset'] :is(th, td) {
+    line-height: 1.45;
 }
 @media (max-width: 767px) {
     .dilg-theme :is(input:not([type='checkbox']), select, textarea) {

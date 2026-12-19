@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import L from 'leaflet';
+import type * as Leaflet from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { GeofenceStatus } from '@/types/dtr';
@@ -37,8 +37,11 @@ const emit = defineEmits<{
 }>();
 
 const container = ref<HTMLDivElement | null>(null);
-let map: L.Map | null = null;
-let layer: L.LayerGroup | null = null;
+const loading = ref(true);
+const failed = ref(false);
+let L: typeof Leaflet;
+let map: Leaflet.Map | null = null;
+let layer: Leaflet.LayerGroup | null = null;
 
 const statusColors: Record<GeofenceStatus, string> = {
     within: '#10b981',
@@ -56,10 +59,10 @@ function render(): void {
     }
 
     layer.clearLayers();
-    const bounds: L.LatLngExpression[] = [];
+    const bounds: Leaflet.LatLngExpression[] = [];
 
     props.workplaces.forEach((workplace) => {
-        const center: L.LatLngExpression = [
+        const center: Leaflet.LatLngExpression = [
             workplace.latitude,
             workplace.longitude,
         ];
@@ -86,7 +89,10 @@ function render(): void {
     });
 
     props.points.forEach((point) => {
-        const position: L.LatLngExpression = [point.latitude, point.longitude];
+        const position: Leaflet.LatLngExpression = [
+            point.latitude,
+            point.longitude,
+        ];
         bounds.push(position);
 
         L.circleMarker(position, {
@@ -115,7 +121,16 @@ function render(): void {
     }
 }
 
-onMounted(() => {
+onMounted(async () => {
+    try {
+        L = (await import('leaflet')).default;
+    } catch {
+        failed.value = true;
+        return;
+    } finally {
+        loading.value = false;
+    }
+
     if (!container.value) {
         return;
     }
@@ -132,7 +147,7 @@ onMounted(() => {
     layer = L.layerGroup().addTo(map);
 
     if (props.pickable) {
-        map.on('click', (event: L.LeafletMouseEvent) =>
+        map.on('click', (event: Leaflet.LeafletMouseEvent) =>
             emit(
                 'pick',
                 Number(event.latlng.lat.toFixed(7)),
@@ -154,8 +169,21 @@ onBeforeUnmount(() => {
 
 <template>
     <div
-        ref="container"
-        class="isolate z-0 w-full rounded-xl border"
+        class="relative isolate z-0 w-full overflow-hidden rounded-xl border bg-muted"
         :class="heightClass"
-    />
+    >
+        <div ref="container" class="size-full" />
+        <p
+            v-if="loading || failed"
+            role="status"
+            class="absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted-foreground"
+            :class="{ 'motion-safe:animate-pulse': loading }"
+        >
+            {{
+                failed
+                    ? 'Map unavailable. Refresh the page to try again.'
+                    : 'Loading map…'
+            }}
+        </p>
+    </div>
 </template>

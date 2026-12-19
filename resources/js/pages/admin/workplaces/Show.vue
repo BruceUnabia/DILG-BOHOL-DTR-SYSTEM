@@ -128,19 +128,23 @@ const previewFailed = ref(false);
                 class="space-y-3 self-start rounded-xl border bg-card p-4 sm:p-6"
             >
                 <h2 class="flex items-center gap-2 font-semibold">
-                    <KeyRound class="size-4 text-primary" /> Temporary access
-                    code
+                    <KeyRound class="size-4 text-primary" /> One-time access
+                    codes
                 </h2>
                 <p class="text-sm text-muted-foreground">
-                    If an employee cannot scan the QR code, give them a
-                    temporary code to enter on their attendance screen.
+                    Employees who cannot scan can request a code from
+                    Attendance. HR or their Cluster Head can approve one use.
                 </p>
-                <Button v-if="workplace.is_active" variant="outline" as-child>
+                <Button
+                    v-if="auth.isHumanResources && workplace.is_active"
+                    variant="outline"
+                    as-child
+                >
                     <Link
                         :href="
                             accessCodes({ query: { workplace: workplace.id } })
                         "
-                        >Manage temporary codes</Link
+                        >Review requests</Link
                     >
                 </Button>
             </section>

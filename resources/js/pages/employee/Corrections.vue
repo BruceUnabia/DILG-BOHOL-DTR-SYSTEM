@@ -68,19 +68,22 @@ const fieldClass =
 </script>
 
 <template>
-    <div class="space-y-4">
+    <div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
         <Head title="Correction requests" />
-        <div>
-            <h1 class="text-lg font-semibold">Attendance correction</h1>
+        <div class="lg:col-span-2">
+            <h1 class="text-xl font-semibold tracking-tight">
+                Attendance corrections
+            </h1>
             <p class="text-sm text-muted-foreground">
-                Original records are kept; approved changes are logged.
+                Request a change to a time entry. The original record stays in
+                your history.
             </p>
         </div>
 
         <Form
             v-bind="store.form()"
             reset-on-success
-            class="space-y-3 rounded-xl border bg-card p-4"
+            class="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5"
             v-slot="{ errors, processing }"
         >
             <div class="grid gap-1.5">
@@ -183,7 +186,7 @@ const fieldClass =
             >
         </Form>
 
-        <section class="rounded-xl border bg-card">
+        <section class="min-w-0 rounded-xl border bg-card wrap-anywhere">
             <h2 class="border-b px-4 py-3 text-sm font-semibold">
                 My requests
             </h2>
@@ -199,7 +202,9 @@ const fieldClass =
                     :key="request.id"
                     class="space-y-1 px-4 py-3"
                 >
-                    <div class="flex items-center justify-between gap-2">
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
                         <p class="font-medium">{{ request.type_label }}</p>
                         <RequestStatusBadge :status="request.status" />
                     </div>

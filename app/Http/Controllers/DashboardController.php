@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\AttendanceType;
 use App\Enums\RequestStatus;
+use App\Enums\UserRole;
 use App\Http\Resources\AttendanceRecordResource;
+use App\Models\AccessCodeRequest;
 use App\Models\Employee;
 use App\Services\Attendance\DailyTimeRecord;
 use Carbon\CarbonImmutable;
@@ -18,13 +21,12 @@ class DashboardController extends Controller
     /**
      * Send administrators to the admin dashboard and show employees their attendance screen.
      *
-     * Also serves /attend?c=… (the URL inside the workplace QR code), passing the scanned code
-     * to the page so attendance can start straight away.
+     * Pass a scanned code from the native camera entry point to the attendance screen.
      */
     public function __invoke(Request $request, DailyTimeRecord $report): Response|RedirectResponse
     {
         if (Gate::allows('admin')) {
-            return to_route($request->user()?->isOfficeAdmin() ? 'admin.outside-work.index' : 'admin.dashboard');
+            return to_route($request->user()?->endorsesAttendanceRequests() ? 'admin.outside-work.index' : 'admin.dashboard');
         }
 
         $employee = $request->user()?->employee;
@@ -45,7 +47,19 @@ class DashboardController extends Controller
         $openTimeIn = $employee->openTimeIn()?->load('workplace');
 
         $today = CarbonImmutable::today();
-        [$morningIn, $morningOut, $afternoonIn, $afternoonOut] = $report->rows($employee, $today, $today)[0]['punches'];
+        $isFieldOfficer = $request->user()->role === UserRole::FieldOfficer;
+        $fieldOfficerAttendance = null;
+        if ($isFieldOfficer) {
+            $punches = $employee->attendanceOn($today)->orderBy('effective_at')->orderBy('id')->get();
+            $fieldOfficerAttendance = [
+                'date' => $today->toDateString(),
+                'timeIn' => $punches->firstWhere('type', AttendanceType::TimeIn)?->effective_at->toIso8601String(),
+                'timeOut' => $punches->where('type', AttendanceType::TimeOut)->last()?->effective_at->toIso8601String(),
+            ];
+        }
+        [$morningIn, $morningOut, $afternoonIn, $afternoonOut] = $isFieldOfficer
+            ? ['', '', '', '']
+            : $report->rows($employee, $today, $today)[0]['punches'];
 
         $recent = $employee->attendanceRecords()
             ->with('workplace')
@@ -54,8 +68,6 @@ class DashboardController extends Controller
             ->limit(8)
             ->get();
 
-        $scannedCode = $request->query('c');
-
         return [
             'employee' => [
                 'employee_code' => $employee->employee_code,
@@ -63,6 +75,25 @@ class DashboardController extends Controller
                 'position' => $employee->position,
                 'workplace' => $employee->defaultWorkplace?->name,
             ],
+            'canRequestCode' => (bool) $employee->defaultWorkplace?->is_active,
+            'accessRequest' => function () use ($employee): ?array {
+                $ticket = AccessCodeRequest::latestFor($employee);
+                if (! $ticket) {
+                    return null;
+                }
+
+                $status = $ticket->displayStatus();
+
+                return [
+                    'id' => $ticket->id,
+                    'status' => $status,
+                    'created_at' => $ticket->created_at->toIso8601String(),
+                    'notes' => $ticket->review_notes,
+                    'reviewer' => $ticket->reviewer?->name,
+                    'code' => $status === 'approved' && $employee->defaultWorkplace?->is_active ? $ticket->accessCode?->code : null,
+                    'expires_at' => $ticket->accessCode?->expires_at?->toIso8601String(),
+                ];
+            },
             'openTimeIn' => $openTimeIn ? AttendanceRecordResource::make($openTimeIn)->resolve($request) : null,
             'todayAttendance' => [
                 'morning' => ['timeIn' => $morningIn ?: null, 'timeOut' => $morningOut ?: null],
@@ -73,9 +104,11 @@ class DashboardController extends Controller
                 'corrections' => $employee->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->count(),
                 'outsideWork' => $employee->outsideWorkRecords()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->count(),
             ],
-            'scannedCode' => is_string($scannedCode) ? $scannedCode : null,
+            'scannedCode' => $request->session()->pull('scannedAttendanceCode'),
             'serverTime' => now()->toIso8601String(),
-            'faceVerificationRequired' => config()->boolean('dtr.face_verification.required'),
+            'canSetAttendanceTime' => $isFieldOfficer,
+            'fieldOfficerAttendance' => $fieldOfficerAttendance,
+            'locationRequired' => $request->user()->requiresAttendanceLocation(),
         ];
     }
 }

@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\RequestStatus;
+use App\Enums\UserRole;
+use Carbon\CarbonInterface;
 use Database\Factories\EmployeeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -69,6 +73,16 @@ class Employee extends Model
         return $this->hasMany(AttendanceRecord::class);
     }
 
+    /** @return HasMany<AttendanceRecord, $this> */
+    public function attendanceOn(CarbonInterface $date): HasMany
+    {
+        $start = $date->toImmutable()->startOfDay();
+
+        return $this->attendanceRecords()->notVoided()
+            ->where('effective_at', '>=', $start)
+            ->where('effective_at', '<', $start->addDay());
+    }
+
     /**
      * @return HasMany<AttendancePhoto, $this>
      */
@@ -99,6 +113,36 @@ class Employee extends Model
     public function correctionRequests(): HasMany
     {
         return $this->hasMany(CorrectionRequest::class);
+    }
+
+    public function attendanceRole(): UserRole
+    {
+        return $this->user->role ?? UserRole::Employee;
+    }
+
+    /** @param Builder<Employee> $query */
+    public function scopeWithinReviewAssignment(Builder $query, User $reviewer): void
+    {
+        if (! $reviewer->endorsesAttendanceRequests()) {
+            return;
+        }
+
+        $query->whereNotNull('default_workplace_id')->where('default_workplace_id', $reviewer->workplace_id)
+            ->where(fn (Builder $employees) => $reviewer->isClusterHead()
+                ? $employees->whereRelation('user', 'role', UserRole::FieldOfficer)
+                : $employees->where(fn (Builder $legacy) => $legacy->whereDoesntHave('user')
+                    ->orWhereRelation('user', 'role', UserRole::Employee)));
+    }
+
+    public function requestAwaitsReview(User $reviewer, RequestStatus $status): bool
+    {
+        $endorserRole = $this->attendanceRole()->endorserRole();
+
+        return match (true) {
+            $reviewer->isHumanResources() => $status === ($endorserRole === null ? RequestStatus::Pending : RequestStatus::Endorsed),
+            $reviewer->role === $endorserRole => in_array($status, [RequestStatus::Pending, RequestStatus::Returned], true),
+            default => false,
+        };
     }
 
     /**

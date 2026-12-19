@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\DailyTimeRecordRequest;
 use App\Models\AuditLog;
@@ -32,7 +33,7 @@ class DailyTimeRecordController extends Controller
             ->when($employeeId, fn (Builder $query) => $query->whereKey($employeeId))
             ->orderBy('full_name')->orderBy('id')->paginate(10)->withQueryString();
         if ($reports !== null) {
-            $rows = $report->employeeRows($reports->getCollection(), $start, $end, $workplaceId);
+            $rows = $report->employeeRows($reports->getCollection(), $start, $end, $workplaceId, includeEvidence: $request->user()->can('monitor-attendance'));
             $reports->setCollection(collect($rows)->map(fn (array $result) => [
                 'id' => $result[0]->id,
                 'name' => $result[0]->full_name,
@@ -43,10 +44,12 @@ class DailyTimeRecordController extends Controller
 
         return Inertia::render('admin/DailyTimeRecord', [
             'employees' => $this->employees($request, $request->user()->isOfficeAdmin() ? $workplaceId : null)
-                ->orderBy('full_name')->get(['id', 'full_name', 'employee_code']),
+                ->orderBy('full_name')->get(['id', 'full_name', 'employee_code', 'default_workplace_id']),
             'workplaces' => $canReviewAll ? Workplace::query()->orderBy('name')->get(['id', 'name']) : [],
             'canReviewAll' => $canReviewAll,
             'canDownloadWorkbook' => $isHr,
+            'canDownloadCsv' => $isHr || $employeeId === null || ! (clone $employees)->whereKey($employeeId)
+                ->whereRelation('user', 'role', UserRole::FieldOfficer)->exists(),
             'filters' => [
                 'employee_id' => $employeeId,
                 'workplace_id' => $canReviewAll ? $workplaceId : null,
@@ -70,6 +73,10 @@ class DailyTimeRecordController extends Controller
 
         $employees = $this->employees($request, $workplaceId)->with('defaultWorkplace:id,name')->orderBy('id');
         $employee = $employeeId === null ? null : (clone $employees)->findOrFail($employeeId);
+        if (! $request->user()->isHumanResources()) {
+            abort_if($employee?->attendanceRole() === UserRole::FieldOfficer, 403);
+            $employees->whereDoesntHave('user', fn (Builder $users) => $users->where('role', UserRole::FieldOfficer));
+        }
         $period = $report->periodLabel($start, $end);
         $filename = sprintf('DTR-%s-%s-to-%s.%s', $employee ? Str::slug($employee->employee_code) : 'all', $start->toDateString(), $end->toDateString(), $format);
         $headers = ['Cache-Control' => 'private, no-store'];

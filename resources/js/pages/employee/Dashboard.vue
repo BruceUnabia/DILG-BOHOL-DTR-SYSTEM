@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import { Head, Link, router, useHttp } from '@inertiajs/vue3';
+import {
+    Form,
+    Head,
+    Link,
+    router,
+    useHttp,
+    usePage,
+    usePoll,
+} from '@inertiajs/vue3';
 import {
     AlertTriangle,
     ArrowRight,
     Camera,
     CheckCircle2,
+    KeyRound,
     Loader2,
-    MapPin,
     QrCode,
 } from '@lucide/vue';
 import { useNow } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import QrScanner from '@/components/dtr/QrScanner.vue';
+import InputError from '@/components/InputError.vue';
 import ShiftClock from '@/components/dtr/ShiftClock.vue';
 import SelfieCamera from '@/components/dtr/SelfieCamera.vue';
 import { Button } from '@/components/ui/button';
@@ -26,13 +35,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
     deviceId,
+    formatDateTime,
     formatShortDate,
     formatTime,
     getCurrentLocation,
     todayDate,
 } from '@/lib/dtr';
-import { dashboard } from '@/routes';
-import { access, history, store } from '@/routes/attendance';
+import { login } from '@/routes';
+import { access, history, requestAccessCode, store } from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 import type { AttendanceSummary, AttendanceTypeValue } from '@/types/dtr';
@@ -48,11 +58,29 @@ type Props = {
     };
     openTimeIn: AttendanceSummary | null;
     todayAttendance: { morning: ShiftAttendance; afternoon: ShiftAttendance };
+    fieldOfficerAttendance: (ShiftAttendance & { date: string }) | null;
     recent: AttendanceSummary[];
     pendingRequests: { corrections: number; outsideWork: number };
     scannedCode: string | null;
+    canRequestCode: boolean;
+    accessRequest: {
+        id: number;
+        status:
+            | 'pending'
+            | 'approved'
+            | 'rejected'
+            | 'used'
+            | 'expired'
+            | 'revoked';
+        created_at: string;
+        expires_at: string | null;
+        code: string | null;
+        reviewer: string | null;
+        notes: string | null;
+    } | null;
     serverTime: string;
-    faceVerificationRequired: boolean;
+    canSetAttendanceTime: boolean;
+    locationRequired: boolean;
 };
 
 const props = defineProps<Props>();
@@ -61,59 +89,99 @@ const shifts = [
     { key: 'afternoon', label: 'Afternoon' },
 ] as const;
 
-const hasTimedOutToday = computed(() =>
-    shifts.some(({ key }) => props.todayAttendance[key].timeOut !== null),
-);
-
-type Step =
-    | 'scan'
-    | 'location'
-    | 'face-verification'
-    | 'face-turn'
-    | 'submitting'
-    | 'done'
-    | 'error';
+type Step = 'scan' | 'confirm' | 'photo' | 'submitting' | 'done' | 'error';
 
 const dialogOpen = ref(false);
+const requestOpen = ref(false);
+const requestStatus = {
+    pending: 'Waiting for approval',
+    approved: 'One-time code ready',
+    rejected: 'Request declined',
+    used: 'Code used',
+    expired: 'Code expired',
+    revoked: 'Code revoked',
+};
+const awaitingCode = computed(
+    () =>
+        props.accessRequest?.status === 'pending' ||
+        props.accessRequest?.status === 'approved',
+);
+const { start, stop } = usePoll(
+    15000,
+    { only: ['accessRequest', 'canRequestCode'] },
+    { autoStart: awaitingCode.value },
+);
+watch(awaitingCode, (awaiting) => {
+    if (awaiting) {
+        start();
+    } else {
+        stop();
+    }
+});
 const step = ref<Step>('scan');
 const actionType = ref<AttendanceTypeValue>('time_in');
 const workplaceName = ref<string | null>(null);
 const manualCode = ref('');
 const flowError = ref<string | null>(null);
 const recorded = ref<AttendanceSummary | null>(null);
-const locationNote = ref<string | null>(null);
-const faceTurn = ref<'left' | 'right' | null>(null);
+const manualTime = ref<string | null>(null);
 
 const accessHttp = useHttp<
     { code: string; scanned: boolean },
     {
         workplace: { id: number; name: string };
-        face_turn: 'left' | 'right' | null;
     }
 >({ code: '', scanned: false });
 const attendanceHttp = useHttp<
     {
         type: AttendanceTypeValue;
+        attendance_time: string | null;
         latitude: number | null;
         longitude: number | null;
         accuracy: number | null;
         location_error: string | null;
         device_id: string | null;
-        face_capture: File | null;
-        face_followup: File | null;
+        photo: File | null;
     },
     { data: AttendanceSummary }
 >({
     type: 'time_in',
+    attendance_time: null,
     latitude: null,
     longitude: null,
     accuracy: null,
     location_error: null,
     device_id: null,
-    face_capture: null,
-    face_followup: null,
+    photo: null,
 });
-const currentTime = useNow({ interval: 15000 });
+const page = usePage();
+const localClock = useNow({ interval: 1000 });
+const clockOffset = ref(0);
+watch(
+    () => props.serverTime,
+    (value) => {
+        clockOffset.value = Date.parse(value) - Date.now();
+    },
+    { immediate: true },
+);
+const currentTime = computed(
+    () => new Date(localClock.value.getTime() + clockOffset.value),
+);
+const clockFormat = new Intl.DateTimeFormat('en-US', {
+    timeZone: page.props.timezone,
+    hour12: true,
+    hour: 'numeric',
+    minute: '2-digit',
+});
+const liveTime = computed(() =>
+    clockFormat.format(currentTime.value).replace(/\s+/g, ' '),
+);
+const attendanceTime = computed({
+    get: () => manualTime.value ?? liveTime.value,
+    set: (value: string) => {
+        manualTime.value = value;
+    },
+});
 const missedTimeIn = computed(() =>
     props.openTimeIn &&
     props.openTimeIn.effective_at.slice(0, 10) < todayDate(currentTime.value)
@@ -123,6 +191,25 @@ const missedTimeIn = computed(() =>
 const isTimedIn = computed(
     () => props.openTimeIn !== null && !missedTimeIn.value,
 );
+const fieldOfficerToday = computed(() =>
+    props.fieldOfficerAttendance?.date === todayDate(currentTime.value)
+        ? props.fieldOfficerAttendance
+        : null,
+);
+const fieldOfficerFinished = computed(() => !!fieldOfficerToday.value?.timeOut);
+const hasTimedOutToday = computed(() =>
+    props.fieldOfficerAttendance
+        ? fieldOfficerFinished.value
+        : shifts.some(({ key }) => props.todayAttendance[key].timeOut !== null),
+);
+const waitingForAfternoon = computed(
+    () =>
+        props.fieldOfficerAttendance !== null &&
+        isTimedIn.value &&
+        clockFormat
+            .formatToParts(currentTime.value)
+            .some((part) => part.type === 'dayPeriod' && part.value === 'AM'),
+);
 const actionLabel = computed(() =>
     actionType.value === 'time_in' ? 'Time In' : 'Time Out',
 );
@@ -130,6 +217,11 @@ const actionLabel = computed(() =>
 function requestErrorMessage(exception: unknown): string {
     const status = (exception as { response?: { status?: number } })?.response
         ?.status;
+
+    if (status === 401) {
+        window.location.replace(login.url());
+        return 'Your session ended. Sign in again to continue.';
+    }
 
     return (
         {
@@ -146,17 +238,22 @@ function openFlow(type: AttendanceTypeValue): void {
     step.value = 'scan';
     flowError.value = null;
     recorded.value = null;
+    manualTime.value = null;
     manualCode.value = '';
     accessHttp.clearErrors();
     attendanceHttp.clearErrors();
-    attendanceHttp.face_capture = null;
-    attendanceHttp.face_followup = null;
-    faceTurn.value = null;
+    attendanceHttp.photo = null;
     dialogOpen.value = true;
 }
 
+function useApprovedCode(): void {
+    if (!props.accessRequest?.code || accessHttp.processing) return;
+    if (!dialogOpen.value) openFlow(isTimedIn.value ? 'time_out' : 'time_in');
+    void redeem(props.accessRequest.code);
+}
+
 async function redeem(code: string, scanned = false): Promise<void> {
-    if (!code.trim()) {
+    if (!code.trim() || accessHttp.processing) {
         return;
     }
 
@@ -171,20 +268,46 @@ async function redeem(code: string, scanned = false): Promise<void> {
         }
 
         workplaceName.value = response.workplace.name;
-        faceTurn.value = response.face_turn;
-        step.value = 'location';
+        step.value = 'confirm';
     } catch (exception) {
         accessHttp.setError('code', requestErrorMessage(exception));
     }
 }
 
-async function useRealLocation(): Promise<void> {
-    step.value = 'submitting';
-    locationNote.value = 'Getting your location…';
-    const location = await getCurrentLocation();
+function confirmAttendance(): void {
+    flowError.value = null;
+    attendanceHttp.attendance_time = null;
+    if (props.canSetAttendanceTime && manualTime.value !== null) {
+        const match = /^(0?[1-9]|1[0-2]):([0-5][0-9]) (AM|PM)$/i.exec(
+            manualTime.value.trim(),
+        );
+        if (!match) {
+            flowError.value = 'Enter a time like 8:30 AM.';
+            return;
+        }
+        const hour =
+            (Number(match[1]) % 12) +
+            (match[3].toUpperCase() === 'PM' ? 12 : 0);
+        attendanceHttp.attendance_time = `${String(hour).padStart(2, '0')}:${match[2]}`;
+    }
 
-    await submitAttendance(
-        location.ok
+    step.value = 'photo';
+}
+
+async function recordAttendance(photo: File): Promise<void> {
+    step.value = 'submitting';
+    const location = await getCurrentLocation();
+    if (!location.ok && props.locationRequired) {
+        flowError.value = `${location.error}. Try again to record attendance.`;
+        step.value = 'confirm';
+        return;
+    }
+
+    Object.assign(attendanceHttp, {
+        type: actionType.value,
+        device_id: deviceId(),
+        photo,
+        ...(location.ok
             ? {
                   latitude: location.latitude,
                   longitude: location.longitude,
@@ -196,41 +319,8 @@ async function useRealLocation(): Promise<void> {
                   longitude: null,
                   accuracy: null,
                   location_error: location.error,
-              },
-    );
-}
-
-async function submitAttendance(location: {
-    latitude: number | null;
-    longitude: number | null;
-    accuracy: number | null;
-    location_error: string | null;
-}): Promise<void> {
-    Object.assign(attendanceHttp, {
-        type: actionType.value,
-        device_id: deviceId(),
-        ...location,
+              }),
     });
-
-    if (props.faceVerificationRequired) {
-        step.value = 'face-verification';
-        return;
-    }
-
-    await recordAttendance();
-}
-
-function captureFront(file: File): void {
-    attendanceHttp.face_capture = file;
-    step.value = 'face-turn';
-}
-
-async function recordAttendance(followup: File | null = null): Promise<void> {
-    attendanceHttp.face_followup = followup;
-    step.value = 'submitting';
-    locationNote.value = followup
-        ? 'Verifying face and recording attendance…'
-        : 'Recording attendance…';
 
     try {
         const response = await attendanceHttp.post(store.url());
@@ -239,7 +329,11 @@ async function recordAttendance(followup: File | null = null): Promise<void> {
             flowError.value =
                 Object.values(attendanceHttp.errors)[0] ??
                 'Attendance was not recorded.';
-            step.value = 'error';
+            step.value = attendanceHttp.errors.attendance_time
+                ? 'confirm'
+                : attendanceHttp.errors.photo
+                  ? 'photo'
+                  : 'error';
 
             return;
         }
@@ -250,8 +344,7 @@ async function recordAttendance(followup: File | null = null): Promise<void> {
         flowError.value = requestErrorMessage(exception);
         step.value = 'error';
     } finally {
-        attendanceHttp.face_capture = null;
-        attendanceHttp.face_followup = null;
+        attendanceHttp.photo = null;
     }
 }
 
@@ -261,18 +354,26 @@ function closeFlow(): void {
 
 watch(dialogOpen, (open) => {
     if (!open && step.value !== 'scan') {
-        attendanceHttp.face_capture = null;
-        attendanceHttp.face_followup = null;
+        attendanceHttp.photo = null;
         router.reload({
-            only: ['openTimeIn', 'todayAttendance', 'recent'],
+            only: [
+                'openTimeIn',
+                'todayAttendance',
+                'fieldOfficerAttendance',
+                'recent',
+                'serverTime',
+                'accessRequest',
+            ],
         });
     }
 });
 
 onMounted(() => {
-    if (props.scannedCode) {
-        // Opened from the printed QR code with the phone's camera app.
-        window.history.replaceState({}, '', dashboard.url());
+    if (
+        props.scannedCode &&
+        !fieldOfficerFinished.value &&
+        !waitingForAfternoon.value
+    ) {
         openFlow(isTimedIn.value ? 'time_out' : 'time_in');
         void redeem(props.scannedCode, true);
     }
@@ -303,7 +404,33 @@ onMounted(() => {
                         {{ employee.workplace || 'No assigned workplace' }}
                     </p>
                 </ShiftClock>
+                <template v-if="fieldOfficerAttendance">
+                    <dl
+                        class="mt-4 grid grid-cols-2 gap-4 border-t border-white/30 pt-3"
+                    >
+                        <div>
+                            <dt class="text-xs text-white/85">
+                                Morning Time In
+                            </dt>
+                            <dd class="font-semibold tabular-nums">
+                                {{ formatTime(fieldOfficerToday?.timeIn) }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs text-white/85">
+                                Afternoon Time Out
+                            </dt>
+                            <dd class="font-semibold tabular-nums">
+                                {{ formatTime(fieldOfficerToday?.timeOut) }}
+                            </dd>
+                        </div>
+                    </dl>
+                    <p class="mt-3 text-xs text-white/85">
+                        The DTR accounts for lunch from 12:00 PM to 1:00 PM.
+                    </p>
+                </template>
                 <table
+                    v-else
                     class="mt-4 w-full table-fixed border-t border-white/30 text-left"
                 >
                     <caption class="sr-only">
@@ -375,7 +502,22 @@ onMounted(() => {
                     /></Link>
                 </Button>
             </div>
+            <p
+                v-if="fieldOfficerFinished"
+                role="status"
+                class="text-sm text-muted-foreground"
+            >
+                Your attendance is complete for today.
+            </p>
+            <p
+                v-else-if="waitingForAfternoon"
+                role="status"
+                class="text-sm text-muted-foreground"
+            >
+                Time Out is available at 12:00 PM.
+            </p>
             <Button
+                v-else
                 :variant="missedTimeIn ? 'outline' : 'default'"
                 class="h-12 w-full rounded-lg text-base font-semibold"
                 @click="openFlow(isTimedIn ? 'time_out' : 'time_in')"
@@ -383,6 +525,117 @@ onMounted(() => {
                 {{ isTimedIn ? 'Time Out' : 'Time In' }}
                 <ArrowRight aria-hidden="true" />
             </Button>
+            <section
+                class="grid gap-2 rounded-xl border bg-card p-3 text-sm"
+                aria-label="One-time access code"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <KeyRound class="size-5 shrink-0 text-primary" />
+                        <div role="status">
+                            <h2 class="font-semibold">
+                                {{
+                                    !canRequestCode
+                                        ? 'One-time access code'
+                                        : accessRequest
+                                          ? requestStatus[accessRequest.status]
+                                          : 'Can’t scan the QR code?'
+                                }}
+                            </h2>
+                            <p
+                                class="text-xs text-muted-foreground"
+                                v-if="!canRequestCode"
+                            >
+                                Ask HR to assign an active workplace.
+                            </p>
+                            <p
+                                v-else-if="accessRequest?.code"
+                                class="text-xs text-muted-foreground"
+                            >
+                                Expires
+                                {{ formatDateTime(accessRequest.expires_at) }}
+                            </p>
+                            <p
+                                v-else-if="accessRequest"
+                                class="text-xs text-muted-foreground"
+                            >
+                                #{{ accessRequest.id }} ·
+                                {{ formatDateTime(accessRequest.created_at) }}
+                            </p>
+                            <p v-else class="text-xs text-muted-foreground">
+                                Request one entry from your Cluster Head or HR.
+                            </p>
+                        </div>
+                    </div>
+                    <Button
+                        v-if="
+                            canRequestCode &&
+                            !accessRequest?.code &&
+                            accessRequest?.status !== 'pending'
+                        "
+                        variant="outline"
+                        @click="requestOpen = true"
+                        >Request code</Button
+                    >
+                </div>
+                <p
+                    v-if="accessRequest?.notes"
+                    class="wrap-anywhere text-muted-foreground"
+                >
+                    {{ accessRequest.reviewer }} · {{ accessRequest.notes }}
+                </p>
+                <div
+                    v-if="accessRequest?.code"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2"
+                >
+                    <span
+                        class="font-mono text-lg font-semibold tracking-widest select-all"
+                        >{{ accessRequest.code }}</span
+                    >
+                    <Button
+                        v-if="!fieldOfficerFinished && !waitingForAfternoon"
+                        :disabled="accessHttp.processing"
+                        @click="useApprovedCode"
+                        >Use for
+                        {{ isTimedIn ? 'time-out' : 'time-in' }}</Button
+                    >
+                </div>
+            </section>
+            <Dialog v-model:open="requestOpen">
+                <DialogContent class="max-h-[90dvh] overflow-auto">
+                    <DialogHeader>
+                        <DialogTitle>Request an access code</DialogTitle>
+                        <DialogDescription
+                            >Your Cluster Head or HR can approve one time-in or
+                            time-out at {{ employee.workplace }}. The code will
+                            appear on this page.</DialogDescription
+                        >
+                    </DialogHeader>
+                    <Form
+                        v-bind="requestAccessCode.form()"
+                        class="grid gap-4"
+                        preserve-scroll
+                        @success="requestOpen = false"
+                        #default="{ errors, processing }"
+                    >
+                        <label class="grid gap-1.5 text-sm font-medium"
+                            >Why can’t you scan?
+                            <textarea
+                                name="reason"
+                                class="rounded-md border p-2 font-normal"
+                                rows="3"
+                                maxlength="500"
+                                required
+                                placeholder="For example, the posted QR code is damaged."
+                            ></textarea>
+                        </label>
+                        <InputError :message="errors.reason" />
+                        <Button type="submit" :disabled="processing">{{
+                            processing ? 'Sending…' : 'Send request'
+                        }}</Button>
+                    </Form>
+                </DialogContent>
+            </Dialog>
             <div class="grid grid-cols-2 gap-2">
                 <Button
                     variant="secondary"
@@ -435,16 +688,16 @@ onMounted(() => {
                         <p
                             class="mt-0.5 text-xs wrap-anywhere text-muted-foreground"
                         >
-                            {{ formatShortDate(record.recorded_at)
+                            {{ formatShortDate(record.effective_at)
                             }}<span v-if="record.workplace">
                                 · {{ record.workplace.name }}</span
                             >
                         </p>
                     </div>
                     <time
-                        :datetime="record.recorded_at"
+                        :datetime="record.effective_at"
                         class="shrink-0 text-sm font-semibold tabular-nums"
-                        >{{ formatTime(record.recorded_at) }}</time
+                        >{{ formatTime(record.effective_at) }}</time
                     >
                 </li>
             </ul>
@@ -453,7 +706,13 @@ onMounted(() => {
         <Dialog v-model:open="dialogOpen">
             <DialogContent
                 class="max-h-[92svh] overflow-y-auto sm:max-w-md"
+                :show-close-button="step !== 'submitting'"
                 @interact-outside="(event: Event) => event.preventDefault()"
+                @escape-key-down="
+                    (event: Event) => {
+                        if (step === 'submitting') event.preventDefault();
+                    }
+                "
             >
                 <DialogHeader>
                     <DialogTitle>{{ actionLabel }}</DialogTitle>
@@ -463,7 +722,7 @@ onMounted(() => {
                         >
                         <template
                             v-else-if="
-                                step === 'location' || step === 'submitting'
+                                step === 'confirm' || step === 'submitting'
                             "
                         >
                             Code accepted for
@@ -490,7 +749,7 @@ onMounted(() => {
                         @submit.prevent="redeem(manualCode)"
                     >
                         <Label for="manual-code"
-                            >Can't scan? Enter a temporary access code</Label
+                            >Your one-time access code</Label
                         >
                         <div class="flex gap-2">
                             <Input
@@ -510,6 +769,32 @@ onMounted(() => {
                             </Button>
                         </div>
                     </form>
+                    <Button
+                        v-if="accessRequest?.code"
+                        variant="secondary"
+                        class="w-full"
+                        :disabled="accessHttp.processing"
+                        @click="useApprovedCode"
+                        >Use approved code</Button
+                    >
+                    <p
+                        v-else-if="accessRequest?.status === 'pending'"
+                        role="status"
+                        class="text-sm text-muted-foreground"
+                    >
+                        Request #{{ accessRequest.id }} is waiting for approval.
+                    </p>
+                    <Button
+                        v-else-if="canRequestCode"
+                        variant="outline"
+                        class="w-full"
+                        :disabled="accessHttp.processing"
+                        @click="
+                            closeFlow();
+                            requestOpen = true;
+                        "
+                        ><KeyRound /> Request a code</Button
+                    >
                     <p
                         v-if="accessHttp.errors.code"
                         class="flex gap-2 rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
@@ -519,36 +804,64 @@ onMounted(() => {
                     </p>
                 </div>
 
-                <div v-else-if="step === 'location'" class="space-y-4">
-                    <p class="text-sm text-muted-foreground">
-                        Your location is used to validate this attendance entry.
+                <form
+                    v-else-if="step === 'confirm'"
+                    class="space-y-4"
+                    @submit.prevent="confirmAttendance"
+                >
+                    <div v-if="canSetAttendanceTime" class="space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <Label for="attendance-time">{{
+                                actionLabel
+                            }}</Label>
+                            <Button
+                                v-if="manualTime !== null"
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                @click="manualTime = null"
+                            >
+                                Use current time
+                            </Button>
+                        </div>
+                        <Input
+                            id="attendance-time"
+                            v-model="attendanceTime"
+                            placeholder="8:30 AM"
+                            autocomplete="off"
+                            required
+                        />
+                    </div>
+                    <p v-else class="text-2xl font-semibold tabular-nums">
+                        {{ liveTime }}
                     </p>
-                    <Button
-                        class="h-12 w-full text-base"
-                        @click="useRealLocation"
+                    <p class="text-sm text-muted-foreground">
+                        Your location is saved with this attendance entry.
+                    </p>
+                    <p
+                        v-if="flowError"
+                        role="alert"
+                        class="text-sm text-destructive"
                     >
-                        <MapPin /> Continue with location
+                        {{ flowError }}
+                    </p>
+                    <Button type="submit" class="h-12 w-full text-base">
+                        Continue to photo
                     </Button>
-                </div>
+                </form>
 
-                <div v-else-if="step === 'face-verification'" class="space-y-3">
+                <div v-else-if="step === 'photo'" class="space-y-3">
                     <p class="text-sm text-muted-foreground">
-                        Look straight at the camera and take a photo.
+                        Take one photo to attach to this attendance entry.
+                    </p>
+                    <p
+                        v-if="flowError"
+                        role="alert"
+                        class="text-sm text-destructive"
+                    >
+                        {{ flowError }}
                     </p>
                     <SelfieCamera
-                        key="front"
-                        :busy="attendanceHttp.processing"
-                        @captured="captureFront"
-                    />
-                </div>
-                <div v-else-if="step === 'face-turn'" class="space-y-3">
-                    <p class="text-sm text-muted-foreground">
-                        Turn your head toward the
-                        <strong>{{ faceTurn }}</strong> edge of the camera
-                        preview and take a second photo.
-                    </p>
-                    <SelfieCamera
-                        key="turn"
                         :busy="attendanceHttp.processing"
                         @captured="recordAttendance"
                     />
@@ -560,8 +873,8 @@ onMounted(() => {
                     class="grid place-items-center gap-3 py-10"
                 >
                     <Loader2 class="size-10 animate-spin text-primary" />
-                    <p class="text-sm text-muted-foreground">
-                        {{ locationNote }}
+                    <p role="status" class="text-sm text-muted-foreground">
+                        Recording attendance…
                     </p>
                 </div>
 
@@ -575,7 +888,7 @@ onMounted(() => {
                             {{ recorded.type_label }} recorded
                         </p>
                         <p class="text-3xl font-bold tabular-nums">
-                            {{ formatTime(recorded.recorded_at) }}
+                            {{ formatTime(recorded.effective_at) }}
                         </p>
                     </div>
                     <dl

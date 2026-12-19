@@ -7,12 +7,17 @@ use App\Models\AttendanceRecord;
 use App\Models\Device;
 use App\Models\User;
 use App\Models\Workplace;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    Storage::fake('local');
+});
 
 test('attendance cannot be submitted without scanning a workplace code first', function () {
     $employee = employeeAt();
 
     $this->actingAs($employee->user)
-        ->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+        ->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('code');
 
@@ -24,7 +29,7 @@ test('a scanned employee can time in and the server clock is used', function () 
     $employee = employeeAt();
     $accessCode = scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), [
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320),
         'type' => 'time_in',
         ...insideLocation($employee->defaultWorkplace),
         'recorded_at' => '2020-01-01 00:00:00',
@@ -51,7 +56,7 @@ test('the workplace comes from the scanned code, not from the browser', function
     $otherWorkplace = Workplace::factory()->create();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), [
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320),
         'type' => 'time_in',
         'workplace_id' => $otherWorkplace->id,
         ...insideLocation($employee->defaultWorkplace),
@@ -64,9 +69,9 @@ test('a scan unlocks only one submission', function () {
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('code');
 });
@@ -76,7 +81,7 @@ test('the scan ticket expires after the configured minutes', function () {
     scanWorkplaceCode($this, $employee);
     $this->travel(config('dtr.attendance_ticket_minutes') + 1)->minutes();
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('code');
 });
@@ -86,7 +91,7 @@ test('a code revoked after scanning can no longer record attendance', function (
     $accessCode = scanWorkplaceCode($this, $employee);
     $accessCode->update(['revoked_at' => now()]);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('code');
 });
@@ -96,7 +101,7 @@ test('a second time-in is rejected while the first is still open', function () {
     $timeIn = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('type');
 
@@ -107,7 +112,7 @@ test('a time-out without an open time-in is rejected', function () {
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('type');
 
@@ -119,21 +124,21 @@ test('a time-out closes the open time-in, after which a new time-in is allowed',
     $timeIn = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
 
     $timeOut = AttendanceRecord::query()->where('type', AttendanceType::TimeOut)->sole();
     expect($timeOut->paired_time_in_id)->toBe($timeIn->id)
         ->and($employee->openTimeIn())->toBeNull();
 
     scanWorkplaceCode($this, $employee);
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
 });
 
 test('attendance outside the geofence is accepted and flagged', function () {
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), [
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320),
         'type' => 'time_in',
         'latitude' => $employee->defaultWorkplace->latitude + 0.01,
         'longitude' => $employee->defaultWorkplace->longitude,
@@ -152,7 +157,7 @@ test('denied or unavailable location is recorded as unverified', function () {
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', 'location_error' => 'User denied Geolocation'])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', 'location_error' => 'User denied Geolocation'])
         ->assertCreated();
 
     expect(AttendanceRecord::sole())
@@ -166,7 +171,7 @@ test('simulated coordinates are refused for employee punches', function () {
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('simulated');
 });
@@ -176,7 +181,7 @@ test('the former simulator setting cannot enable simulated employee punches', fu
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
 
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace), 'simulated' => true])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('simulated');
 
@@ -184,10 +189,10 @@ test('the former simulator setting cannot enable simulated employee punches', fu
 });
 
 test('administrators and guests cannot record attendance', function () {
-    $this->postJson(route('attendance.store'), ['type' => 'time_in'])->assertUnauthorized();
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in'])->assertUnauthorized();
 
     $this->actingAs(User::factory()->humanResources()->create())
-        ->postJson(route('attendance.store'), ['type' => 'time_in'])
+        ->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in'])
         ->assertForbidden();
 });
 
@@ -200,10 +205,10 @@ test('an earlier workday requires correction and does not block a fresh time-in'
         'effective_at' => today()->subDay()->setTime(8, 0),
     ]);
     scanWorkplaceCode($this, $employee);
-    $this->postJson(route('attendance.store'), ['type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_out', ...insideLocation($employee->defaultWorkplace)])
         ->assertJsonValidationErrors('type');
     scanWorkplaceCode($this, $employee);
-    $this->postJson(route('attendance.store'), ['type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
+    $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
 
     expect($arrival->timeOut()->exists())->toBeFalse()
         ->and($employee->openTimeIn()->id)->not->toBe($arrival->id);

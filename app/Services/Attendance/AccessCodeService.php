@@ -4,12 +4,14 @@ namespace App\Services\Attendance;
 
 use App\Enums\AccessCodeUseResult;
 use App\Models\AccessCode;
+use App\Models\AccessCodeRequest;
 use App\Models\AccessCodeUse;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\Workplace;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class AccessCodeService
@@ -21,20 +23,15 @@ class AccessCodeService
 
     private const SHORT_CODE_LENGTH = 8;
 
-    /**
-     * Create a new workplace access code that is valid for the configured number of hours.
-     */
-    public function generate(Workplace $workplace, User $creator, ?string $label = null, ?int $validForHours = null): AccessCode
+    public function generate(AccessCodeRequest $ticket, User $creator): AccessCode
     {
-        $hours = $validForHours ?? config()->integer('dtr.access_code_ttl_hours');
-
         return AccessCode::create([
-            'workplace_id' => $workplace->id,
+            'workplace_id' => $ticket->workplace_id,
             'token' => $this->uniqueValue('token', fn () => Str::random(48)),
             'code' => $this->uniqueValue('code', fn () => $this->randomShortCode()),
-            'label' => $label,
+            'label' => 'Request #'.$ticket->id,
             'created_by' => $creator->id,
-            'expires_at' => now()->addHours($hours),
+            'expires_at' => now()->addHours(config()->integer('dtr.access_code_ttl_hours')),
         ]);
     }
 
@@ -59,6 +56,11 @@ class AccessCodeService
      */
     public function redeem(string $submittedValue, Employee $employee, Request $request): AccessCodeRedemption
     {
+        return DB::transaction(fn () => $this->validateAndRecord($submittedValue, $employee, $request));
+    }
+
+    private function validateAndRecord(string $submittedValue, Employee $employee, Request $request): AccessCodeRedemption
+    {
         $normalized = $this->normalize($submittedValue);
         $scanned = $request->boolean('scanned') || str_contains($submittedValue, '://')
             || strlen($normalized) > self::SHORT_CODE_LENGTH;
@@ -70,11 +72,13 @@ class AccessCodeService
                 ->when($scanned,
                     fn (Builder $query) => $query->whereNotNull('permanent_workplace_id')->where('token', $normalized),
                     fn (Builder $query) => $query->whereNull('permanent_workplace_id')->where('code', Str::upper($normalized)))
-                ->first();
+                ->lockForUpdate()->first();
 
         $result = match (true) {
             $accessCode === null => AccessCodeUseResult::Invalid,
+            ! $accessCode->belongsToEmployee($employee) => AccessCodeUseResult::Invalid,
             $accessCode->isRevoked() => AccessCodeUseResult::Revoked,
+            ! $scanned && $accessCode->use_count > 0 => AccessCodeUseResult::Used,
             $accessCode->isExpired() => AccessCodeUseResult::Expired,
             ! $accessCode->workplace->is_active => AccessCodeUseResult::WorkplaceInactive,
             default => AccessCodeUseResult::Accepted,
@@ -84,7 +88,7 @@ class AccessCodeService
             'access_code_id' => $accessCode?->id,
             'employee_id' => $employee->id,
             'user_id' => $employee->user_id,
-            'submitted_value' => Str::limit($normalized, 60, ''),
+            'submitted_value' => $scanned ? '[QR]' : '[manual]',
             'result' => $result,
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),

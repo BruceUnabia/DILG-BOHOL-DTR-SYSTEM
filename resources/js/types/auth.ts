@@ -15,6 +15,7 @@ export type Auth = {
     isAdmin: boolean;
     isHumanResources: boolean;
     isOfficeAdmin: boolean;
+    isClusterHead: boolean;
 };
 
 export type Passkey = {

@@ -6,10 +6,11 @@ use App\Enums\AttendanceType;
 use App\Enums\CorrectionType;
 use App\Enums\RequestStatus;
 use App\Models\AttendanceRecord;
+use App\Models\Employee;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Validator;
+use Illuminate\Validation\ValidationException;
 
 class StoreCorrectionRequest extends FormRequest
 {
@@ -33,64 +34,47 @@ class StoreCorrectionRequest extends FormRequest
         ];
     }
 
-    /**
-     * The referenced record must belong to the employee and suit the correction type.
-     *
-     * @return array<int, callable(Validator): void>
-     */
-    public function after(): array
-    {
-        return [
-            function (Validator $validator): void {
-                if ($validator->errors()->isNotEmpty() || $this->input('attendance_record_id') === null) {
-                    return;
-                }
-
-                $record = $this->attendanceRecord();
-
-                if ($record === null) {
-                    $validator->errors()->add('attendance_record_id', 'Select one of your own attendance records.');
-
-                    return;
-                }
-
-                if ($record->isVoided()) {
-                    $validator->errors()->add('attendance_record_id', 'That record has already been voided.');
-                }
-
-                if ($this->correctionType() === CorrectionType::MissingTimeOut
-                    && ($record->type !== AttendanceType::TimeIn || $record->timeOut()->whereNull('voided_at')->exists())) {
-                    $validator->errors()->add('attendance_record_id', 'Choose the time-in that has no time-out.');
-                }
-
-                if ($this->correctionType() === CorrectionType::MissingTimeOut) {
-                    $end = $this->date('proposed_time');
-                    if ($end === null || ! $end->isSameDay($record->effective_at) || $end->lte($record->effective_at)) {
-                        $validator->errors()->add('proposed_time', 'Choose a time after time-in on the same workday.');
-                    }
-                }
-
-                if ($record->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed])->exists()) {
-                    $validator->errors()->add('attendance_record_id', 'There is already a pending request for this record.');
-                }
-            },
-        ];
-    }
-
-    public function correctionType(): CorrectionType
-    {
-        return CorrectionType::from($this->string('type')->toString());
-    }
-
-    public function attendanceRecord(): ?AttendanceRecord
+    /** Resolve the referenced record while the employee is locked for submission. */
+    public function validatedAttendanceRecord(Employee $employee): ?AttendanceRecord
     {
         if ($this->input('attendance_record_id') === null) {
             return null;
         }
 
-        return AttendanceRecord::query()
-            ->whereKey($this->integer('attendance_record_id'))
-            ->where('employee_id', $this->user()?->employee?->id)
-            ->first();
+        $record = $employee->attendanceRecords()->whereKey($this->integer('attendance_record_id'))->first();
+        if ($record === null) {
+            throw ValidationException::withMessages(['attendance_record_id' => 'Select one of your own attendance records.']);
+        }
+
+        $errors = [];
+        if ($record->isVoided()) {
+            $errors['attendance_record_id'][] = 'That record has already been voided.';
+        }
+
+        if ($this->correctionType() === CorrectionType::MissingTimeOut) {
+            if ($record->type !== AttendanceType::TimeIn || $record->timeOut()->notVoided()->exists()) {
+                $errors['attendance_record_id'][] = 'Choose the time-in that has no time-out.';
+            }
+
+            $end = $this->date('proposed_time');
+            if ($end === null || ! $end->isSameDay($record->effective_at) || $end->lte($record->effective_at)) {
+                $errors['proposed_time'][] = 'Choose a time after time-in on the same workday.';
+            }
+        }
+
+        if ($record->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->exists()) {
+            $errors['attendance_record_id'][] = 'There is already a pending request for this record.';
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $record;
+    }
+
+    public function correctionType(): CorrectionType
+    {
+        return CorrectionType::from($this->string('type')->toString());
     }
 }

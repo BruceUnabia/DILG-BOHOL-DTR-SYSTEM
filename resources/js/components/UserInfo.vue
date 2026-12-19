@@ -25,7 +25,7 @@ const showAvatar = computed(
     <Avatar class="h-8 w-8 overflow-hidden rounded-full">
         <AvatarImage v-if="showAvatar" :src="user.avatar!" :alt="user.name" />
         <AvatarFallback class="rounded-full bg-secondary text-primary">
-            {{ getInitials(user.name.replace(/\s+\([^()]*\)$/, '')) }}
+            {{ getInitials(user.name) }}
         </AvatarFallback>
     </Avatar>
 

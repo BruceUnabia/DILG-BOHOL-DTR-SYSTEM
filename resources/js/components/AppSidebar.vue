@@ -2,6 +2,7 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import {
     Briefcase,
+    Cloud,
     Building2,
     ClipboardCheck,
     ClipboardPen,
@@ -10,7 +11,7 @@ import {
     LayoutGrid,
     ListChecks,
     Map as MapIcon,
-    QrCode,
+    KeyRound,
     ScrollText,
     Users,
 } from '@lucide/vue';
@@ -35,6 +36,7 @@ import { index as auditLogs } from '@/routes/admin/audit-logs';
 import { index as adminCorrections } from '@/routes/admin/corrections';
 import { index as dailyTimeRecord } from '@/routes/admin/daily-time-record';
 import { index as employees } from '@/routes/admin/employees';
+import { index as googleDrive } from '@/routes/admin/google-drive';
 import { index as adminOutsideWork } from '@/routes/admin/outside-work';
 import { index as workplaces } from '@/routes/admin/workplaces';
 import {
@@ -49,6 +51,7 @@ const page = usePage();
 const isAdmin = computed(() => page.props.auth.isAdmin);
 const isHumanResources = computed(() => page.props.auth.isHumanResources);
 const isOfficeAdmin = computed(() => page.props.auth.isOfficeAdmin);
+const isClusterHead = computed(() => page.props.auth.isClusterHead);
 
 const monitoringItems = computed<NavItem[]>(() => [
     { title: 'Dashboard', href: adminDashboard(), icon: LayoutGrid },
@@ -57,19 +60,22 @@ const monitoringItems = computed<NavItem[]>(() => [
 ]);
 
 const requestItems = computed<NavItem[]>(() => [
+    ...(isHumanResources.value || isClusterHead.value
+        ? [{ title: 'Access codes', href: accessCodes(), icon: KeyRound }]
+        : []),
     { title: 'Corrections', href: adminCorrections(), icon: ClipboardCheck },
     { title: 'Official Business', href: adminOutsideWork(), icon: Briefcase },
-    { title: 'Daily Time Record', href: dailyTimeRecord(), icon: ScrollText },
 ]);
 
 const setupItems = computed<NavItem[]>(() => [
+    { title: 'Daily Time Record', href: dailyTimeRecord(), icon: ScrollText },
     ...(isHumanResources.value || isOfficeAdmin.value
-        ? [
-              { title: 'Access Codes', href: accessCodes(), icon: QrCode },
-              { title: 'Workplaces', href: workplaces(), icon: Building2 },
-          ]
+        ? [{ title: 'Workplaces', href: workplaces(), icon: Building2 }]
         : []),
     { title: 'Accounts', href: employees(), icon: Users },
+    ...(isHumanResources.value
+        ? [{ title: 'Google Drive', href: googleDrive(), icon: Cloud }]
+        : []),
     ...(!isOfficeAdmin.value
         ? [{ title: 'Audit Log', href: auditLogs(), icon: ScrollText }]
         : []),
@@ -101,12 +107,16 @@ const employeeItems: NavItem[] = [
         <SidebarContent>
             <template v-if="isAdmin">
                 <NavMain
-                    v-if="!isOfficeAdmin"
+                    v-if="!isOfficeAdmin && !isClusterHead"
                     label="Monitoring"
                     :items="monitoringItems"
                 />
                 <NavMain label="Requests" :items="requestItems" />
-                <NavMain label="Setup" :items="setupItems" />
+                <NavMain
+                    v-if="!isClusterHead"
+                    label="Records and setup"
+                    :items="setupItems"
+                />
             </template>
             <NavMain v-else label="My attendance" :items="employeeItems" />
         </SidebarContent>

@@ -19,22 +19,27 @@ class StoreAttendanceRequest extends FormRequest
      */
     public function rules(): array
     {
+        $locationRequired = $this->user()->requiresAttendanceLocation();
+
         return [
             'type' => ['required', Rule::enum(AttendanceType::class)],
-            'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
+            'attendance_time' => ['nullable', 'date_format:H:i'],
+            'latitude' => [$locationRequired ? 'required' : 'nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
+            'longitude' => [$locationRequired ? 'required' : 'nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'accuracy' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'location_error' => ['nullable', 'string', 'max:255'],
             'simulated' => ['sometimes', 'boolean'],
             'device_id' => ['nullable', 'string', 'max:64'],
-            'face_capture' => [
-                config()->boolean('dtr.face_verification.required') ? 'required' : 'nullable',
-                'image', 'mimes:jpeg,png', 'max:2048', 'dimensions:min_width=240,min_height=240,max_width=4096,max_height=4096',
-            ],
-            'face_followup' => [
-                config()->boolean('dtr.face_verification.required') ? 'required' : 'nullable',
-                'image', 'mimes:jpeg,png', 'max:2048', 'dimensions:min_width=240,min_height=240,max_width=4096,max_height=4096',
-            ],
+            'photo' => ['required', 'image', 'mimes:jpeg,png', 'max:2048', 'dimensions:min_width=240,min_height=240,max_width=4096,max_height=4096'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'latitude.required' => 'Enable location access in your browser and try again.',
+            'longitude.required' => 'Enable location access in your browser and try again.',
+            'photo.required' => 'Take a photo to record attendance.',
         ];
     }
 

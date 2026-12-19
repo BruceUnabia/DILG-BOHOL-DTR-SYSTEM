@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\RequestStatus;
 use App\Models\CorrectionRequest;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -35,6 +36,8 @@ class CorrectionRequestResource extends JsonResource
                 : Arr::only($this->original_values, ['transaction_number', 'type', 'recorded_at', 'effective_at', 'voided_at'])),
             'status' => $this->status->value,
             ...($isStaff ? [
+                'can_review' => $this->employee->requestAwaitsReview($user, $this->status),
+                'can_return' => $user->isHumanResources() && $this->status === RequestStatus::Endorsed,
                 'review_notes' => $this->review_notes,
                 'reviewed_at' => $this->reviewed_at?->toIso8601String(),
                 'endorsed_at' => $this->endorsed_at?->toIso8601String(),

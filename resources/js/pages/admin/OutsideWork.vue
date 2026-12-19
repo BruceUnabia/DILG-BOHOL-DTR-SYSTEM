@@ -20,12 +20,15 @@ type OutsideWorkRow = {
     activity_name: string;
     reason: string;
     work_date: string;
+    work_end_date: string | null;
     period: string;
     endorser: string | null;
     endorsed_at: string | null;
     endorsement_notes: string | null;
     location: string;
     status: RequestStatus;
+    can_review: boolean;
+    can_return: boolean;
     review_notes: string | null;
     attachments: { id: number; name: string; size: number }[];
     reviewer: string | null;
@@ -93,20 +96,21 @@ const auth = usePage().props.auth;
             aria-label="Official Business submissions"
             tabindex="0"
         >
-            <table class="w-full min-w-[46rem] text-left text-sm">
+            <table
+                class="w-full text-left text-sm max-lg:block lg:min-w-[46rem]"
+            >
                 <caption class="sr-only">
                     Official Business submissions and review details
                 </caption>
                 <thead
-                    class="border-b bg-muted/60 text-xs text-muted-foreground"
+                    class="border-b bg-muted/60 text-xs text-muted-foreground max-lg:sr-only"
                 >
                     <tr>
                         <th
                             v-for="heading in [
-                                'Activity',
+                                'Activity/Location',
                                 'Employee',
                                 'Work date',
-                                'Location',
                                 'Status',
                                 'Details',
                             ]"
@@ -118,10 +122,10 @@ const auth = usePage().props.auth;
                         </th>
                     </tr>
                 </thead>
-                <tbody class="divide-y">
+                <tbody class="divide-y max-lg:block">
                     <tr v-if="!records.data.length">
                         <td
-                            colspan="6"
+                            colspan="5"
                             class="p-8 text-center text-muted-foreground"
                         >
                             {{
@@ -133,6 +137,7 @@ const auth = usePage().props.auth;
                     </tr>
                     <template v-for="record in records.data" :key="record.id">
                         <tr
+                            class="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-2 max-lg:p-4 max-lg:[&>*]:p-0"
                             :class="
                                 expanded === record.id
                                     ? 'bg-secondary'
@@ -141,25 +146,45 @@ const auth = usePage().props.auth;
                         >
                             <th
                                 scope="row"
-                                class="max-w-xs px-4 py-3 font-medium break-words"
+                                class="px-4 py-3 font-medium wrap-anywhere max-lg:col-span-2 lg:max-w-xs"
                             >
                                 {{ record.activity_name }}
+                                <span
+                                    v-if="record.location"
+                                    class="block text-xs font-normal text-muted-foreground"
+                                    >{{ record.location }}</span
+                                >
                             </th>
-                            <td class="px-4 py-3">{{ record.employee }}</td>
-                            <td class="px-4 py-3 whitespace-nowrap">
-                                {{ formatShortDate(record.work_date)
-                                }}<span
+                            <td class="px-4 py-3 wrap-anywhere">
+                                {{ record.employee }}
+                            </td>
+                            <td
+                                class="px-4 py-3 max-lg:col-start-1 max-lg:row-start-3 max-lg:text-muted-foreground"
+                            >
+                                {{ formatShortDate(record.work_date) }}
+                                <template
+                                    v-if="
+                                        record.work_end_date &&
+                                        record.work_end_date !==
+                                            record.work_date
+                                    "
+                                >
+                                    –
+                                    {{
+                                        formatShortDate(record.work_end_date)
+                                    }}</template
+                                >
+                                <span
                                     class="block text-xs text-muted-foreground"
                                     >{{ record.period }}</span
                                 >
                             </td>
-                            <td class="max-w-xs px-4 py-3 break-words">
-                                {{ record.location }}
-                            </td>
-                            <td class="px-4 py-3">
+                            <td
+                                class="px-4 py-3 max-lg:col-start-2 max-lg:row-start-2 max-lg:justify-self-end"
+                            >
                                 <RequestStatusBadge :status="record.status" />
                             </td>
-                            <td class="px-4 py-3">
+                            <td class="px-4 py-3 max-lg:justify-self-end">
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -184,19 +209,22 @@ const auth = usePage().props.auth;
                         </tr>
                         <tr
                             v-show="expanded === record.id"
+                            class="max-lg:block"
                             :id="'details-' + record.id"
                         >
                             <td
-                                colspan="6"
-                                class="bg-card px-4 py-4 wrap-anywhere"
+                                colspan="5"
+                                class="bg-card px-4 py-4 wrap-anywhere max-lg:block"
                             >
                                 <dl
                                     class="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-[auto_1fr]"
                                 >
-                                    <dt class="text-muted-foreground">
-                                        Reason
-                                    </dt>
-                                    <dd>{{ record.reason }}</dd>
+                                    <template v-if="record.reason">
+                                        <dt class="text-muted-foreground">
+                                            Reason
+                                        </dt>
+                                        <dd>{{ record.reason }}</dd>
+                                    </template>
                                     <dt class="text-muted-foreground">
                                         Submitted
                                     </dt>
@@ -274,20 +302,13 @@ const auth = usePage().props.auth;
                                     </ul>
                                 </div>
                                 <div
-                                    v-if="
-                                        (auth.isOfficeAdmin &&
-                                            ['pending', 'returned'].includes(
-                                                record.status,
-                                            )) ||
-                                        (auth.isHumanResources &&
-                                            record.status === 'endorsed')
-                                    "
+                                    v-if="record.can_review"
                                     class="mt-3 flex flex-wrap gap-2"
                                 >
                                     <Input
                                         v-model="notes[record.id]"
                                         :placeholder="
-                                            auth.isHumanResources
+                                            record.can_return
                                                 ? 'Reason (required to return)'
                                                 : 'Note (optional)'
                                         "
@@ -297,17 +318,26 @@ const auth = usePage().props.auth;
                                         size="sm"
                                         @click="decide(record, 'approve')"
                                         >{{
-                                            auth.isOfficeAdmin
+                                            !auth.isHumanResources
                                                 ? 'Endorse'
                                                 : 'Approve'
                                         }}</Button
                                     >
                                     <Button
+                                        v-if="!auth.isClusterHead"
                                         size="sm"
                                         variant="outline"
                                         class="text-red-700 dark:text-red-300"
                                         @click="decide(record, 'reject')"
                                         >Reject</Button
+                                    >
+                                    <Button
+                                        v-if="record.can_return"
+                                        size="sm"
+                                        variant="outline"
+                                        :disabled="!notes[record.id]?.trim()"
+                                        @click="decide(record, 'return')"
+                                        >Return</Button
                                     >
                                 </div>
                             </td>

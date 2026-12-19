@@ -66,9 +66,8 @@ function openRecord(id: number): void {
 </script>
 
 <template>
-    <Head title="Geofence map" />
-
     <div class="flex flex-col gap-4 p-4 md:p-6">
+        <Head title="Geofence map" />
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold tracking-tight">
@@ -79,30 +78,38 @@ function openRecord(id: number): void {
                     recorded at time-in / time-out.
                 </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <Input
-                    v-model="filters.date_from"
-                    type="date"
-                    class="w-36"
-                    aria-label="From"
-                />
-                <span class="text-sm text-muted-foreground">to</span>
-                <Input
-                    v-model="filters.date_to"
-                    type="date"
-                    class="w-36"
-                    aria-label="To"
-                />
-                <select
-                    v-model="filters.geofence_status"
-                    class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
-                    aria-label="Geofence status"
-                >
-                    <option value="">All</option>
-                    <option value="within">Within</option>
-                    <option value="outside">Outside</option>
-                    <option value="unverified">Unverified</option>
-                </select>
+            <div
+                class="grid w-full grid-cols-2 items-center gap-3 rounded-xl border bg-card p-4 text-sm font-medium sm:grid-cols-3"
+            >
+                <label class="grid min-w-0 gap-1.5"
+                    >From
+                    <Input
+                        v-model="filters.date_from"
+                        type="date"
+                        aria-label="From"
+                    />
+                </label>
+                <label class="grid min-w-0 gap-1.5"
+                    >To
+                    <Input
+                        v-model="filters.date_to"
+                        type="date"
+                        aria-label="To"
+                    />
+                </label>
+                <label class="col-span-2 grid gap-1.5 sm:col-span-1"
+                    >Geofence
+                    <select
+                        v-model="filters.geofence_status"
+                        class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                        aria-label="Geofence status"
+                    >
+                        <option value="">All locations</option>
+                        <option value="within">Within</option>
+                        <option value="outside">Outside</option>
+                        <option value="unverified">Unverified</option>
+                    </select>
+                </label>
             </div>
         </div>
 

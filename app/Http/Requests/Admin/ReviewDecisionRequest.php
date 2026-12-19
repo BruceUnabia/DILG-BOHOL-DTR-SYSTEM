@@ -14,8 +14,15 @@ class ReviewDecisionRequest extends FormRequest
      */
     public function rules(): array
     {
+        $reviewer = $this->user();
+        $decisions = match (true) {
+            $reviewer->isHumanResources() => 'in:approve,reject,return',
+            $reviewer->isClusterHead() => 'in:approve',
+            default => 'in:approve,reject',
+        };
+
         return [
-            'decision' => ['required', $this->user()->isHumanResources() ? 'in:approve,reject,return' : 'in:approve,reject'],
+            'decision' => ['required', $decisions],
             'notes' => ['required_if:decision,return', 'nullable', 'string', 'max:255'],
         ];
     }

@@ -48,11 +48,16 @@ class EmployeeRequest extends FormRequest
     {
         /** @var Employee|null $employee */
         $employee = $this->route('employee');
+        $attendanceRoles = [UserRole::Employee->value, UserRole::FieldOfficer->value, UserRole::Opd->value];
+        $roles = $employee === null
+            ? [...$attendanceRoles, UserRole::Admin->value, UserRole::ClusterHead->value, UserRole::ProvincialDirector->value]
+            : $attendanceRoles;
+        $role = $this->input('role') ?? $employee?->attendanceRole()->value ?? UserRole::Employee->value;
 
         return [
             'full_name' => ['required', 'string', 'max:255'],
-            'role' => [$employee === null ? 'nullable' : 'prohibited', Rule::in([UserRole::Employee->value, UserRole::Admin->value, UserRole::ProvincialDirector->value])],
-            'employee_code' => [Rule::requiredIf($employee !== null || in_array($this->input('role'), [null, UserRole::Employee->value], true)), 'nullable', 'string', 'max:32', Rule::unique('employees', 'employee_code')->ignore($employee?->id)],
+            'role' => ['nullable', Rule::in($roles)],
+            'employee_code' => [Rule::requiredIf($employee !== null || in_array($role, $attendanceRoles, true)), 'nullable', 'string', 'max:32', Rule::unique('employees', 'employee_code')->ignore($employee?->id)],
             'email' => [$employee === null ? 'nullable' : 'required', 'email', 'max:255', function (string $attribute, mixed $value, \Closure $fail) use ($employee): void {
                 if (is_string($value) && User::query()->whereRaw('lower(email) = ?', [$value])->when($employee?->user_id, fn ($query, $id) => $query->whereKeyNot($id))->exists()) {
                     $fail('An account already uses this email.');
@@ -60,7 +65,7 @@ class EmployeeRequest extends FormRequest
             }],
             'position' => ['nullable', 'string', 'max:255'],
             'department' => ['nullable', 'string', 'max:255'],
-            'default_workplace_id' => ['required_if:role,admin', 'nullable', 'integer', Rule::exists('workplaces', 'id')],
+            'default_workplace_id' => [Rule::requiredIf(in_array($role, [UserRole::Admin->value, UserRole::ClusterHead->value, UserRole::FieldOfficer->value], true)), 'nullable', 'integer', Rule::exists('workplaces', 'id')],
             'is_active' => ['boolean'],
             'password' => [$employee === null ? 'required' : 'nullable', 'string', Password::defaults()],
         ];

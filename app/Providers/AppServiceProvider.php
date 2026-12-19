@@ -30,22 +30,27 @@ class AppServiceProvider extends ServiceProvider
     protected function configureAuthorization(): void
     {
         Gate::define('admin', fn (User $user): bool => $user->is_active && $user->isAdmin()
-            && (! $user->isOfficeAdmin() || $user->workplace_id !== null));
+            && (! $user->endorsesAttendanceRequests() || $user->workplace_id !== null));
         Gate::define('hr', fn (User $user): bool => $user->is_active && $user->isHumanResources());
+        Gate::define('review-access-codes', fn (User $user): bool => $user->is_active
+            && ($user->isHumanResources() || ($user->isClusterHead() && $user->workplace_id !== null)));
         Gate::define('monitor-attendance', fn (User $user): bool => $user->is_active
             && in_array($user->role, [UserRole::HumanResources, UserRole::ProvincialDirector], true));
         Gate::define('office-operations', fn (User $user): bool => $user->is_active
             && ($user->isHumanResources() || ($user->isOfficeAdmin() && $user->workplace_id !== null)));
+        Gate::define('review-attendance-requests', fn (User $user): bool => $user->is_active
+            && ($user->isHumanResources() || ($user->endorsesAttendanceRequests() && $user->workplace_id !== null)));
+        Gate::define('view-office-records', fn (User $user): bool => $user->can('admin') && ! $user->isClusterHead());
 
         Gate::define('view-account-picture', fn (User $viewer, User $subject): bool => $viewer->is_active && (
             $viewer->id === $subject->id || ($viewer->hasVerifiedEmail() && $viewer->can('admin')
-                && $viewer->canAccessWorkplace($subject->role === UserRole::Employee
+                && $viewer->canAccessWorkplace($subject->role->recordsAttendance()
                     ? $subject->employee?->default_workplace_id
                     : $subject->workplace_id))
         ));
 
         Gate::define('employee', fn (User $user): bool => $user->is_active
-            && $user->role === UserRole::Employee
+            && $user->role->recordsAttendance()
             && $user->employee !== null
             && $user->employee->is_active);
     }

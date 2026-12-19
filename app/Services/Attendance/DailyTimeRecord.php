@@ -5,11 +5,13 @@ namespace App\Services\Attendance;
 use App\Enums\AttendanceType;
 use App\Enums\OfficialBusinessPeriod;
 use App\Enums\RequestStatus;
+use App\Enums\UserRole;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Models\OutsideWorkRecord;
 use Carbon\CarbonImmutable;
 use Generator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
 use RuntimeException;
@@ -31,7 +33,7 @@ class DailyTimeRecord
      * @param  iterable<Employee>  $employees
      * @return Generator<int, array{Employee, list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>}>
      */
-    public function employeeRows(iterable $employees, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId = null): Generator
+    public function employeeRows(iterable $employees, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId = null, bool $includeEvidence = false): Generator
     {
         $employees = LazyCollection::make(function () use ($employees): Generator {
             foreach ($employees as $employee) {
@@ -41,68 +43,61 @@ class DailyTimeRecord
 
         foreach ($employees->chunk(100) as $batch) {
             $ids = $batch->map(fn (Employee $employee) => $employee->id)->values()->all();
+            $fieldOfficerIds = Employee::query()->whereKey($ids)
+                ->whereRelation('user', 'role', UserRole::FieldOfficer)->pluck('id')->flip();
             $punches = AttendanceRecord::query()->whereIn('employee_id', $ids)->notVoided()
+                ->when($includeEvidence, fn (Builder $query) => $query->with(['photo', 'workplace:id,name']))
                 ->when($workplaceId !== null, fn ($query) => $query->where('workplace_id', $workplaceId))
                 ->where('effective_at', '>=', $start)->where('effective_at', '<', $end->addDay())
                 ->orderBy('effective_at')->orderBy('id')->get()
                 ->groupBy(['employee_id', fn (AttendanceRecord $record) => $record->effective_at->toDateString()]);
             $business = OutsideWorkRecord::query()->whereIn('employee_id', $ids)
                 ->where('status', RequestStatus::Approved)
-                ->where('work_date', '>=', $start->toDateString())
                 ->where('work_date', '<', $end->addDay()->toDateString())
+                ->where(fn ($query) => $query->where('work_date', '>=', $start->toDateString())
+                    ->orWhere('work_end_date', '>=', $start->toDateString()))
                 ->orderBy('id')->get()
-                ->groupBy(['employee_id', fn (OutsideWorkRecord $record) => $record->work_date->toDateString()]);
+                ->groupBy('employee_id');
 
             foreach ($batch as $employee) {
-                yield [$employee, $this->buildRows($start, $end, $punches->get($employee->id, collect()), $business->get($employee->id, collect()))];
+                yield [$employee, $this->buildRows(
+                    $start,
+                    $end,
+                    $punches->get($employee->id, collect()),
+                    $business->get($employee->id, collect()),
+                    $fieldOfficerIds->has($employee->id),
+                    $includeEvidence,
+                )];
             }
         }
     }
 
     /**
      * @param  Collection<string, Collection<int, AttendanceRecord>>  $punches
-     * @param  Collection<string, Collection<int, OutsideWorkRecord>>  $business
+     * @param  Collection<int, OutsideWorkRecord>  $business
      * @return list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>
      */
-    private function buildRows(CarbonImmutable $start, CarbonImmutable $end, Collection $punches, Collection $business): array
+    private function buildRows(CarbonImmutable $start, CarbonImmutable $end, Collection $punches, Collection $business, bool $isFieldOfficer, bool $includeEvidence): array
     {
         $rows = [];
         for ($date = $start; $date <= $end; $date = $date->addDay()) {
             $dateKey = $date->toDateString();
-            $times = ['', '', '', ''];
             $records = $punches->get($dateKey, collect());
-            $pairedIds = $records->pluck('paired_time_in_id')->filter()->flip();
-            $pastDay = $date->isBefore(today());
-            $timeIns = $records->where('type', AttendanceType::TimeIn);
-
-            foreach ($records as $record) {
-                $time = $record->effective_at->format('H:i');
-                if ($record->type === AttendanceType::TimeIn) {
-                    if ($pastDay && ! $pairedIds->has($record->id)) {
-                        continue;
-                    }
-                    $slot = $time < '12:00' ? 0 : 2;
-                    if ($times[$slot] === '') {
-                        $times[$slot] = $record->effective_at->format('g:i A');
-                    }
-
-                    continue;
-                }
-
-                $arrival = $timeIns->firstWhere('id', $record->paired_time_in_id);
-                $nextArrival = $timeIns->first(fn (AttendanceRecord $punch) => $punch->effective_at > $record->effective_at);
-                $isLunch = $arrival !== null
-                    && $arrival->effective_at->hour < 12
-                    && $nextArrival !== null;
-                $slot = $time < '12:00' || $isLunch ? 1 : 3;
-                $times[$slot] = $record->effective_at->format('g:i A');
-            }
+            $fieldOfficerTimes = $isFieldOfficer ? $this->fieldOfficerTimes($records) : null;
 
             $morning = [];
             $afternoon = [];
             $fullDay = [];
-            foreach ($business->get($dateKey, []) as $record) {
-                $label = 'OB '.$record->activity_name.' @ '.$record->location;
+            foreach ($business as $record) {
+                if ($date->lt($record->work_date) || $date->gt($record->work_end_date ?? $record->work_date)) {
+                    continue;
+                }
+
+                $label = preg_match('/^OB\b/i', $record->activity_name) ? $record->activity_name : 'OB '.$record->activity_name;
+                if (filled($record->location)) {
+                    $label .= ' @ '.$record->location;
+                }
+
                 match ($record->officialBusinessPeriod()) {
                     OfficialBusinessPeriod::Morning => $morning[] = $label,
                     OfficialBusinessPeriod::Afternoon => $afternoon[] = $label,
@@ -117,7 +112,14 @@ class DailyTimeRecord
             $rows[] = [
                 'date' => $dateKey,
                 'day' => $date->day,
-                'punches' => $times,
+                ...($includeEvidence && $records->isNotEmpty() ? ['evidence' => $records->map(fn (AttendanceRecord $record) => [
+                    'id' => $record->id, 'transaction' => $record->transaction_number,
+                    'type' => $record->type->label(), 'source' => $record->source->value,
+                    'recorded' => $record->recorded_at->toIso8601String(), 'effective' => $record->effective_at->toIso8601String(),
+                    'workplace' => $record->workplace->name, 'distance' => $record->distance_meters,
+                    'photo' => $record->photo?->isCapture() ? $record->photo->locationLabel() : null,
+                ])->values()->all()] : []),
+                'punches' => $fieldOfficerTimes ?? $this->actualTimes($records, $date->isBefore(today())),
                 'morning' => $morning === [] ? null : implode(' / ', $morning),
                 'afternoon' => $afternoon === [] ? null : implode(' / ', $afternoon),
                 'fullDay' => $fullDay === [] ? null : implode(' / ', $fullDay),
@@ -125,6 +127,68 @@ class DailyTimeRecord
         }
 
         return $rows;
+    }
+
+    /**
+     * @param  Collection<int, AttendanceRecord>  $records
+     * @return list<string>|null
+     */
+    private function fieldOfficerTimes(Collection $records): ?array
+    {
+        $arrival = $records->first();
+        $departure = $records->last();
+        if ($records->count() !== 2
+            || $arrival?->type !== AttendanceType::TimeIn
+            || $departure?->type !== AttendanceType::TimeOut
+            || $departure->paired_time_in_id !== $arrival->id
+            || $arrival->effective_at->hour >= 12
+            || $departure->effective_at->hour < 12) {
+            return null;
+        }
+
+        $workedAfternoon = $departure->effective_at->hour >= 13;
+
+        return [
+            $arrival->effective_at->format('g:i A'),
+            '12:00 PM',
+            $workedAfternoon ? '1:00 PM' : '',
+            $workedAfternoon ? $departure->effective_at->format('g:i A') : '',
+        ];
+    }
+
+    /**
+     * @param  Collection<int, AttendanceRecord>  $records
+     * @return list<string>
+     */
+    private function actualTimes(Collection $records, bool $pastDay): array
+    {
+        $times = ['', '', '', ''];
+        $pairedIds = $records->pluck('paired_time_in_id')->filter()->flip();
+        $timeIns = $records->where('type', AttendanceType::TimeIn);
+
+        foreach ($records as $record) {
+            $morning = $record->effective_at->hour < 12;
+            if ($record->type === AttendanceType::TimeIn) {
+                if ($pastDay && ! $pairedIds->has($record->id)) {
+                    continue;
+                }
+
+                $slot = $morning ? 0 : 2;
+                if ($times[$slot] === '') {
+                    $times[$slot] = $record->effective_at->format('g:i A');
+                }
+
+                continue;
+            }
+
+            $arrival = $timeIns->firstWhere('id', $record->paired_time_in_id);
+            $nextArrival = $timeIns->first(fn (AttendanceRecord $punch) => $punch->effective_at > $record->effective_at);
+            $isLunch = $arrival !== null && $arrival->effective_at->hour < 12 && $nextArrival !== null;
+            $slot = $morning || $isLunch ? 1 : 3;
+            $times[$slot] = $record->effective_at->format('g:i A');
+        }
+
+        return $times;
     }
 
     /**

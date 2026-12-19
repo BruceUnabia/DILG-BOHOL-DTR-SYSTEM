@@ -52,6 +52,7 @@ const props = defineProps<{
         full_name: string;
         email: string | null;
         position: string | null;
+        role: string;
         department: string | null;
         workplace: string | null;
         workplace_id: number | null;
@@ -111,8 +112,8 @@ const employeeRows = computed<Account[]>(() =>
         name: employee.full_name,
         email: employee.email,
         avatar: employee.avatar,
-        role: null,
-        detail: employee.position,
+        role: employee.role,
+        detail: [employee.role, employee.position].filter(Boolean).join(' · '),
         department: employee.department,
         code: employee.employee_code,
         workplace: employee.workplace,
@@ -215,9 +216,8 @@ const tabClass =
 </script>
 
 <template>
-    <Head title="Accounts" />
-
     <div class="mx-auto w-full max-w-screen-2xl space-y-5 p-4 md:p-7 xl:p-8">
+        <Head title="Accounts" />
         <header class="flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center gap-3">
                 <span

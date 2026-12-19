@@ -8,22 +8,28 @@ const elementId = `qr-reader-${useId()}`.replace(/[^a-zA-Z0-9-]/g, '');
 const error = ref<string | null>(null);
 const starting = ref(true);
 let scanner: Html5Qrcode | null = null;
+let scannerStart: Promise<null> | null = null;
+let scannerStop: Promise<void> | null = null;
+let closed = false;
 let handled = false;
 
-async function stopScanner(): Promise<void> {
-    if (scanner?.isScanning) {
+function stopScanner(): Promise<void> {
+    scannerStop ??= (async () => {
         try {
-            await scanner.stop();
+            await scannerStart;
+            await scanner?.stop();
         } catch {
-            // Already stopped.
+            // Starting failed or the scanner already stopped.
         }
-    }
+    })();
+
+    return scannerStop;
 }
 
 onMounted(async () => {
     if (!window.isSecureContext) {
         error.value =
-            'The camera needs a secure (HTTPS) page. Enter a temporary access code below.';
+            'The camera needs a secure (HTTPS) page. Use a one-time code below.';
         starting.value = false;
 
         return;
@@ -32,31 +38,35 @@ onMounted(async () => {
     scanner = new Html5Qrcode(elementId, false);
 
     try {
-        await scanner.start(
+        scannerStart = scanner.start(
             { facingMode: 'environment' },
-            { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 },
+            { fps: 10, qrbox: { width: 240, height: 240 } },
             async (decodedText) => {
-                if (handled) {
+                if (handled || closed) {
                     return;
                 }
 
                 handled = true;
                 await stopScanner();
-                emit('decoded', decodedText);
+                if (!closed) {
+                    emit('decoded', decodedText);
+                }
             },
             undefined,
         );
+        await scannerStart;
     } catch (exception) {
         error.value =
             exception instanceof Error && exception.name === 'NotAllowedError'
-                ? 'Camera permission was denied. Allow camera access or enter a temporary access code.'
-                : 'Could not start the camera. Enter a temporary access code below.';
+                ? 'Allow camera access or use a one-time code.'
+                : 'Could not start the camera. Use a one-time code below.';
     } finally {
         starting.value = false;
     }
 });
 
 onBeforeUnmount(() => {
+    closed = true;
     void stopScanner();
 });
 </script>
@@ -64,6 +74,7 @@ onBeforeUnmount(() => {
 <template>
     <div class="space-y-2">
         <div
+            v-show="!error"
             class="relative mx-auto aspect-square w-full max-w-xs overflow-hidden rounded-xl bg-neutral-900"
         >
             <div

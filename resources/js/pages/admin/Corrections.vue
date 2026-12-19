@@ -27,9 +27,9 @@ const props = defineProps<{
 }>();
 
 const statuses = {
-    pending: { label: 'Awaiting Admin Review', tone: 'yellow' },
+    pending: { label: 'Awaiting Review', tone: 'yellow' },
     endorsed: { label: 'Awaiting HR Approval', tone: 'blue' },
-    returned: { label: 'Returned to Admin', tone: 'violet' },
+    returned: { label: 'Returned for Review', tone: 'violet' },
     approved: { label: 'Approved', tone: 'green' },
     rejected: { label: 'Rejected', tone: 'red' },
 } satisfies Record<RequestStatus, { label: string; tone: BadgeTone }>;
@@ -103,7 +103,7 @@ function comparison(request: CorrectionRequest) {
 
 function decide(
     request: CorrectionRequest,
-    decision: 'approve' | 'reject',
+    decision: 'approve' | 'reject' | 'return',
 ): void {
     if (processing.value !== null) return;
     processing.value = request.id;
@@ -189,12 +189,7 @@ const auth = usePage().props.auth;
                             class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
                             aria-hidden="true"
                             >{{
-                                getInitials(
-                                    request.employee?.full_name.replace(
-                                        /\s+\([^()]*\)$/,
-                                        '',
-                                    ),
-                                )
+                                getInitials(request.employee?.full_name)
                             }}</span
                         >
                         <span class="min-w-0 font-semibold wrap-anywhere"
@@ -288,7 +283,10 @@ const auth = usePage().props.auth;
                                 class="space-y-1 text-xs text-muted-foreground"
                             >
                                 <Link
-                                    v-if="!auth.isOfficeAdmin"
+                                    v-if="
+                                        !auth.isOfficeAdmin &&
+                                        !auth.isClusterHead
+                                    "
                                     :href="
                                         showRecord(request.attendance_record.id)
                                     "
@@ -385,6 +383,7 @@ const auth = usePage().props.auth;
                                 <Link
                                     v-if="
                                         !auth.isOfficeAdmin &&
+                                        !auth.isClusterHead &&
                                         request.resulting_attendance_record_id
                                     "
                                     :href="
@@ -399,14 +398,7 @@ const auth = usePage().props.auth;
                         </div>
                     </div>
                     <div
-                        v-if="
-                            (auth.isOfficeAdmin &&
-                                ['pending', 'returned'].includes(
-                                    request.status,
-                                )) ||
-                            (auth.isHumanResources &&
-                                request.status === 'endorsed')
-                        "
+                        v-if="request.can_review"
                         class="flex flex-wrap items-center gap-3 border-t pt-4"
                     >
                         <label
@@ -414,11 +406,16 @@ const auth = usePage().props.auth;
                             >Review note<Input
                                 v-model="notes[request.id]"
                                 maxlength="255"
-                                placeholder="Optional"
+                                :placeholder="
+                                    request.can_return
+                                        ? 'Reason (required to return)'
+                                        : 'Optional'
+                                "
                                 class="min-w-0 flex-1 basis-44"
                         /></label>
                         <div class="flex gap-2">
                             <Button
+                                v-if="!auth.isClusterHead"
                                 variant="outline"
                                 class="text-red-700 dark:text-red-300"
                                 :disabled="processing !== null"
@@ -429,8 +426,20 @@ const auth = usePage().props.auth;
                                 :disabled="processing !== null"
                                 @click="decide(request, 'approve')"
                                 >{{
-                                    auth.isOfficeAdmin ? 'Endorse' : 'Approve'
+                                    auth.isHumanResources
+                                        ? 'Approve'
+                                        : 'Endorse'
                                 }}</Button
+                            >
+                            <Button
+                                v-if="request.can_return"
+                                variant="outline"
+                                :disabled="
+                                    processing !== null ||
+                                    !notes[request.id]?.trim()
+                                "
+                                @click="decide(request, 'return')"
+                                >Return</Button
                             >
                         </div>
                     </div>

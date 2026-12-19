@@ -5,8 +5,6 @@
     "scripts": {
         "build": "vp build",
         "build:ssr": "vp build && vp build --ssr",
-        "face:models": "node --env-file-if-exists=.env app/Services/Attendance/face-models.mjs",
-        "face:serve": "node --env-file-if-exists=.env app/Services/Attendance/face-service.mjs",
         "dev": "vp dev",
         "check": "vp check",
         "check:fix": "vp check --fix",

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\RequestStatus;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\EmployeeRequest;
@@ -25,7 +26,7 @@ class EmployeeController extends Controller
         $viewer = $request->user();
 
         return Inertia::render('admin/employees/Index', [
-            'officeAccounts' => User::query()->where('role', '!=', UserRole::Employee)
+            'officeAccounts' => User::query()->whereNotIn('role', [UserRole::Employee, UserRole::FieldOfficer, UserRole::Opd])
                 ->when($viewer->isOfficeAdmin(), fn ($query) => $query->where('workplace_id', $viewer->workplace_id))
                 ->with('workplace:id,name')->orderBy('name')->get()
                 ->map(fn (User $user) => [
@@ -42,7 +43,7 @@ class EmployeeController extends Controller
             'canViewAttendance' => $viewer->can('monitor-attendance'),
             'employees' => Employee::query()
                 ->when($viewer->isOfficeAdmin(), fn ($query) => $query->where('default_workplace_id', $viewer->workplace_id))
-                ->with(['user:id,email,is_active,profile_picture_path', 'defaultWorkplace:id,name'])
+                ->with(['user:id,email,role,is_active,profile_picture_path', 'defaultWorkplace:id,name'])
                 ->when($viewer->can('monitor-attendance'), fn ($query) => $query->withCount('attendanceRecords'))
                 ->orderBy('employee_code')
                 ->get()
@@ -52,6 +53,7 @@ class EmployeeController extends Controller
                     'full_name' => $employee->full_name,
                     'email' => $employee->user?->email,
                     'position' => $employee->position,
+                    'role' => $employee->attendanceRole()->label(),
                     'department' => $employee->department,
                     'avatar' => $employee->user?->avatarUrl(),
                     'workplace_id' => $employee->default_workplace_id,
@@ -84,12 +86,12 @@ class EmployeeController extends Controller
                     'email' => $email,
                     'password' => $request->string('password')->toString(),
                     'role' => $role,
-                    'workplace_id' => $role === UserRole::Admin ? $request->integer('default_workplace_id') : null,
+                    'workplace_id' => in_array($role, [UserRole::Admin, UserRole::ClusterHead], true) ? $request->integer('default_workplace_id') : null,
                     'is_active' => $request->boolean('is_active', true),
                 ]);
                 $user->forceFill(['email_verified_at' => now()])->save();
 
-                if ($role !== UserRole::Employee) {
+                if (! $role->recordsAttendance()) {
                     AuditLog::record('user.created', $user, null, ['role' => $role->value, 'workplace_id' => $user->workplace_id]);
 
                     return;
@@ -137,13 +139,13 @@ class EmployeeController extends Controller
 
     public function edit(Employee $employee): Response
     {
-        $employee->load('user:id,email');
+        $employee->load('user:id,email,role');
 
         return Inertia::render('admin/employees/Form', [
             'employee' => [
                 ...$employee->only(['id', 'employee_code', 'full_name', 'position', 'department', 'default_workplace_id', 'is_active']),
                 'email' => $employee->user?->email,
-                'face_enrolled' => $employee->face_template !== null,
+                'role' => $employee->attendanceRole()->value,
             ],
             'workplaces' => Workplace::query()->orderBy('name')->get(['id', 'name']),
         ]);
@@ -152,7 +154,10 @@ class EmployeeController extends Controller
     public function update(EmployeeRequest $request, Employee $employee): RedirectResponse
     {
         DB::transaction(function () use ($request, $employee) {
+            $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
             $original = $employee->only(['employee_code', 'full_name', 'position', 'department', 'default_workplace_id', 'is_active']);
+            $originalRole = $employee->attendanceRole();
+            $role = UserRole::from($request->validated('role') ?? $originalRole->value);
 
             $employee->update([
                 ...$request->safe()->only(['full_name', 'employee_code', 'position', 'department', 'default_workplace_id']),
@@ -163,6 +168,7 @@ class EmployeeController extends Controller
                 'name' => $employee->full_name,
                 'email' => $request->string('email')->toString(),
                 'is_active' => $employee->is_active,
+                'role' => $role,
             ]);
 
             if ($request->filled('password')) {
@@ -171,7 +177,21 @@ class EmployeeController extends Controller
 
             $employee->user?->save();
 
-            AuditLog::record('employee.updated', $employee, $original, $employee->only(array_keys($original)));
+            if ($role !== $originalRole || $employee->default_workplace_id !== $original['default_workplace_id']) {
+                foreach ([$employee->outsideWorkRecords(), $employee->correctionRequests()] as $requests) {
+                    $requests->whereIn('status', [RequestStatus::Endorsed, RequestStatus::Returned])->update([
+                        'status' => RequestStatus::Pending,
+                        'endorsed_by' => null,
+                        'endorsed_at' => null,
+                        'endorsement_notes' => null,
+                        'reviewed_by' => null,
+                        'reviewed_at' => null,
+                        'review_notes' => null,
+                    ]);
+                }
+            }
+
+            AuditLog::record('employee.updated', $employee, $original + ['role' => $originalRole->value], $employee->only(array_keys($original)) + ['role' => $role->value]);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee updated.')]);

@@ -11,11 +11,14 @@ use App\Http\Resources\AttendanceRecordResource;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Workplace;
+use App\Services\GoogleDrive\DriveArchive;
+use App\Services\GoogleDrive\DriveException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceRecordController extends Controller
 {
@@ -24,6 +27,7 @@ class AttendanceRecordController extends Controller
         $filters = $request->validate([
             'exception' => ['nullable', Rule::in(['all', 'missing_time_out', 'unverified', 'outside'])],
             'search' => ['nullable', 'string', 'max:100'],
+            'photo_status' => ['nullable', Rule::in(['has', 'none', 'awaiting_upload', 'uploading', 'failed', 'uploaded', 'recovery', 'drive', 'issues'])],
             'type' => ['nullable', Rule::enum(AttendanceType::class)],
             'geofence_status' => ['nullable', Rule::enum(GeofenceStatus::class)],
             'location_source' => ['nullable', Rule::enum(LocationSource::class)],
@@ -34,14 +38,32 @@ class AttendanceRecordController extends Controller
 
         $exception = $filters['exception'] ?? null;
         $records = $this->filteredQuery($filters)
-            ->with(['employee', 'workplace'])
+            ->with(['employee', 'workplace', 'photo'])
+            ->when($filters['photo_status'] ?? null, function (Builder $query, string $status): void {
+                if ($status === 'none') {
+                    $query->whereDoesntHave('photo', fn (Builder $photos) => $photos->captures());
+
+                    return;
+                }
+                $query->whereHas('photo', function (Builder $photos) use ($status): void {
+                    $photos->captures();
+                    match ($status) {
+                        'has' => null,
+                        'issues' => $photos->whereIn('remote_status', ['missing', 'local_missing', 'inaccessible', 'mismatch']),
+                        'recovery' => $photos->whereNotNull('verified_at')->whereNull('local_deleted_at'),
+                        'drive' => $photos->whereNotNull('local_deleted_at'),
+                        'uploaded' => $photos->whereNotNull('verified_at'),
+                        default => $photos->where('upload_status', $status),
+                    };
+                });
+            })
             ->when($exception, function (Builder $query, string $exception): void {
                 $query->notVoided()->with(['timeOut', 'latestCorrectionRequest'])
                     ->where(function (Builder $query) use ($exception): void {
                         if (in_array($exception, ['all', 'missing_time_out'], true)) {
                             $query->where(fn (Builder $missing) => $missing
                                 ->withoutTimeOut()
-                                ->where('recorded_at', '<', today()));
+                                ->where('effective_at', '<', today()));
                         }
 
                         if ($exception !== 'missing_time_out') {
@@ -71,15 +93,16 @@ class AttendanceRecordController extends Controller
     {
         $user = request()->user();
         abort_unless($user->canAccessWorkplace($attendanceRecord->workplace_id), 404);
-        $attendanceRecord->load(['employee', 'workplace', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests']);
+        $attendanceRecord->load(['employee', 'workplace', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests', 'photo']);
         $paired = $attendanceRecord->pairedTimeIn ?? $attendanceRecord->timeOut;
 
         return Inertia::render('admin/attendance/Show', [
             'record' => AttendanceRecordResource::make($attendanceRecord)->resolve(request()),
+            'photoUrl' => $attendanceRecord->photo?->isCapture() ? route('admin.attendance.photo', $attendanceRecord) : null,
             'workplace' => $attendanceRecord->workplace->only(['id', 'name', 'latitude', 'longitude', 'geofence_radius_meters']),
             'device' => $attendanceRecord->device?->only(['platform', 'user_agent', 'device_uuid', 'first_seen_at']),
             'accessCode' => $user->isHumanResources() && $attendanceRecord->accessCode?->expires_at !== null
-                ? $attendanceRecord->accessCode->only(['id', 'code', 'label'])
+                ? $attendanceRecord->accessCode->only(['id', 'label'])
                 : null,
             'ipAddress' => $attendanceRecord->ip_address,
             'pairedRecord' => $paired && $user->canAccessWorkplace($paired->workplace_id)
@@ -99,6 +122,27 @@ class AttendanceRecordController extends Controller
                     'new_values' => $log->new_values,
                     'created_at' => $log->created_at->toIso8601String(),
                 ]),
+        ]);
+    }
+
+    public function photo(Request $request, AttendanceRecord $attendanceRecord, DriveArchive $archive): StreamedResponse
+    {
+        abort_unless($request->user()->canAccessWorkplace($attendanceRecord->workplace_id), 404);
+        $photo = $attendanceRecord->photo;
+        abort_unless($photo?->isCapture(), 404);
+        try {
+            $bytes = $archive->read($photo);
+        } catch (DriveException $error) {
+            abort($error->reason === 'missing' ? 404 : 503, 'This photo is unavailable.');
+        }
+        AuditLog::record('photo.viewed', $attendanceRecord);
+
+        return response()->stream(function () use ($bytes): void {
+            echo $bytes;
+        }, 200, [
+            'Content-Type' => 'image/jpeg',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 

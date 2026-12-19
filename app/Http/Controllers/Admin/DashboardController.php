@@ -7,6 +7,7 @@ use App\Enums\GeofenceStatus;
 use App\Enums\RequestStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AttendanceRecordResource;
+use App\Models\AccessCodeRequest;
 use App\Models\AttendanceRecord;
 use App\Models\CorrectionRequest;
 use App\Models\Employee;
@@ -28,6 +29,7 @@ class DashboardController extends Controller
 
         return Inertia::render('admin/Dashboard', [
             'stats' => [
+                'pendingAccessCodes' => $user->isHumanResources() ? AccessCodeRequest::where('status', RequestStatus::Pending)->count() : null,
                 'totalEmployees' => (clone $employees)->where('is_active', true)->count(),
                 'todayTimeIns' => (clone $today)->where('type', AttendanceType::TimeIn)->count(),
                 'todayTimeOuts' => (clone $today)->where('type', AttendanceType::TimeOut)->count(),

@@ -31,8 +31,8 @@ class OutsideWorkController extends Controller
                 ->map(fn (OutsideWorkRecord $record) => [
                     'id' => $record->id,
                     'activity_name' => $record->activity_name,
-                    'reason' => $record->reason,
                     'work_date' => $record->work_date->toDateString(),
+                    'work_end_date' => $record->work_end_date?->toDateString(),
                     'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
                     'status' => $record->status->value,

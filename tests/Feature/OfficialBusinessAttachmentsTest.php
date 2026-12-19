@@ -4,6 +4,7 @@ use App\Enums\RequestStatus;
 use App\Enums\UserRole;
 use App\Models\OutsideWorkRecord;
 use App\Models\User;
+use App\Services\Attendance\DailyTimeRecord;
 use App\Services\Attendance\OutsideWorkAttachments;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -23,6 +24,49 @@ function officialBusinessDocument(string $filename, string $mainPart): UploadedF
         unlink($path);
     }
 }
+
+test('an Official Business entry with only the new fields accepts three 5 MB files', function () {
+    Storage::fake('outside-work-attachments');
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::Opd]);
+    $day = today();
+    $activity = 'OB Bohol Tropics CALIBRATION AND DATA ANALYTICS OF THE SEAL OF GOOD LOCAL GOVERNANCE (SGLG) MOCK ASSESSMENT';
+
+    $this->actingAs($employee->user)->post(route('outside-work.store'), [
+        'activity_name' => $activity,
+        'work_date' => $day->toDateString(),
+        'period' => 'whole_day',
+        'attachments' => [
+            UploadedFile::fake()->create('program.pdf', 5120),
+            UploadedFile::fake()->create('photo.jpg', 5120),
+            UploadedFile::fake()->create('notes.png', 5120),
+        ],
+    ])->assertRedirect(route('outside-work.index'))->assertSessionHasNoErrors();
+
+    $record = OutsideWorkRecord::sole();
+    expect($record)->activity_name->toBe($activity)->reason->toBe('')->location->toBe('');
+    expect($record->attachments()->count())->toBe(3);
+    Storage::disk('outside-work-attachments')->assertExists($record->attachments()->pluck('path')->all());
+
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->post(route('admin.outside-work.review', $record), ['decision' => 'approve'])->assertRedirect();
+    expect(app(DailyTimeRecord::class)->rows($employee, $day, $day)[0]['fullDay'])->toBe($activity);
+});
+
+test('an attachment over 5 MB prevents a new Official Business entry from being saved', function () {
+    Storage::fake('outside-work-attachments');
+    $employee = employeeAt();
+
+    $this->actingAs($employee->user)->post(route('outside-work.store'), [
+        'activity_name' => 'OB Office visit',
+        'work_date' => today()->toDateString(),
+        'period' => 'morning',
+        'attachments' => [UploadedFile::fake()->create('too-large.pdf', 5121)],
+    ])->assertSessionHasErrors(['attachments.0']);
+
+    expect(OutsideWorkRecord::query()->exists())->toBeFalse();
+    expect(Storage::disk('outside-work-attachments')->allFiles())->toBe([]);
+});
 
 test('employees submit private office documents and replace files only while pending', function () {
     Storage::fake('outside-work-attachments');
@@ -65,8 +109,15 @@ test('employees submit private office documents and replace files only while pen
     Storage::disk('outside-work-attachments')->assertExists($excel->path);
 
     $this->post($replace, [
+        'attachment_version' => $version,
+        'keep_attachment_ids' => [$word->id],
+        'attachments' => [UploadedFile::fake()->create('too-large.pdf', 5121)],
+    ])->assertSessionHasErrors('attachments.0');
+    Storage::disk('outside-work-attachments')->assertExists($excel->path);
+
+    $this->post($replace, [
         'attachment_version' => $version, 'keep_attachment_ids' => [$word->id],
-        'attachments' => [UploadedFile::fake()->createWithContent('new.pdf', "%PDF-1.4\n%%EOF")],
+        'attachments' => [UploadedFile::fake()->create('new.pdf', 5120)],
     ])->assertRedirect(route('outside-work.index'))->assertSessionHasNoErrors();
     Storage::disk('outside-work-attachments')->assertMissing($excel->path);
     expect($record->attachments()->pluck('name')->all())->toBe(['memo.docx', 'new.pdf']);

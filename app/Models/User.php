@@ -87,7 +87,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function isAdmin(): bool
     {
-        return $this->role !== UserRole::Employee;
+        return ! $this->role->recordsAttendance();
     }
 
     /** @return BelongsTo<Workplace, $this> */
@@ -106,8 +106,23 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role === UserRole::Admin;
     }
 
+    public function isClusterHead(): bool
+    {
+        return $this->role === UserRole::ClusterHead;
+    }
+
+    public function endorsesAttendanceRequests(): bool
+    {
+        return $this->isOfficeAdmin() || $this->isClusterHead();
+    }
+
+    public function requiresAttendanceLocation(): bool
+    {
+        return in_array($this->role, [UserRole::FieldOfficer, UserRole::Opd], true);
+    }
+
     public function canAccessWorkplace(?int $workplaceId): bool
     {
-        return ! $this->isOfficeAdmin() || ($workplaceId !== null && $this->workplace_id === $workplaceId);
+        return ! $this->endorsesAttendanceRequests() || ($workplaceId !== null && $this->workplace_id === $workplaceId);
     }
 }

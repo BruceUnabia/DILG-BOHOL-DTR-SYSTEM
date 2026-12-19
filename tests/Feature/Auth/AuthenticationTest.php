@@ -24,14 +24,21 @@ test('users can authenticate using the login screen', function () {
     $response->assertRedirect(route('dashboard', absolute: false));
 });
 
-test('the default local seed provides one short demo login per role', function () {
+test('the default local seed provides the five demo logins', function () {
     $this->app->detectEnvironment(fn () => 'local');
     $this->withoutMiddleware(PreventRequestForgery::class);
     $this->seed(DatabaseSeeder::class);
 
-    expect(User::query()->where('is_active', true)->count())->toBe(4);
+    $logins = [
+        'PDDemo' => 'pd',
+        'HRDemo' => 'hr',
+        'FODemo' => 'field_officer',
+        'CHDemo' => 'cluster_head',
+        'OPDDemo' => 'opd',
+    ];
+    expect(User::query()->where('is_active', true)->count())->toBe(count($logins));
 
-    foreach (['PDDemo' => 'pd', 'HRDemo' => 'hr', 'AdminDemo' => 'admin', 'UserDemo' => 'employee'] as $login => $role) {
+    foreach ($logins as $login => $role) {
         $this->post(route('login.store'), ['email' => $login, 'password' => 'password'])
             ->assertRedirect(route('dashboard', absolute: false));
 
@@ -39,6 +46,28 @@ test('the default local seed provides one short demo login per role', function (
         $this->assertAuthenticatedAs($user);
         expect($user->role->value)->toBe($role);
         $this->post(route('logout'))->assertRedirect(route('home'));
+    }
+});
+
+test('reseeding replaces the old demo usernames and preserves their account records', function () {
+    $this->app->detectEnvironment(fn () => 'local');
+    $this->withoutMiddleware(PreventRequestForgery::class);
+    $fieldOfficer = User::factory()->create(['name' => 'FieldOfficerDemo', 'email' => 'field-officer@dilg-demo.test']);
+    $clusterHead = User::factory()->create(['name' => 'ClusterHeadDemo', 'email' => 'cluster-head@dilg-demo.test']);
+    $legacyAdmin = User::factory()->admin()->create(['name' => 'AdminDemo', 'email' => 'admin@dilg-demo.test']);
+    $legacyEmployee = User::factory()->create(['name' => 'UserDemo', 'email' => 'employee@dilg-demo.test']);
+
+    $this->seed(DatabaseSeeder::class);
+
+    expect($fieldOfficer->refresh()->name)->toBe('FODemo');
+    expect($clusterHead->refresh()->name)->toBe('CHDemo');
+    expect($legacyAdmin->refresh()->is_active)->toBeFalse();
+    expect($legacyEmployee->refresh()->is_active)->toBeFalse();
+
+    foreach (['FieldOfficerDemo', 'ClusterHeadDemo', 'AdminDemo', 'UserDemo'] as $login) {
+        $this->post(route('login.store'), ['email' => $login, 'password' => 'password'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
     }
 });
 

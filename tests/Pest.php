@@ -66,7 +66,7 @@ function employeeAt(?Workplace $workplace = null): Employee
  */
 function scanWorkplaceCode(TestCase $test, Employee $employee): AccessCode
 {
-    $accessCode = AccessCode::factory()->create(['workplace_id' => $employee->default_workplace_id]);
+    $accessCode = AccessCode::factory()->issuedTo($employee)->create();
 
     $test->actingAs($employee->user)
         ->postJson(route('attendance.access'), ['code' => $accessCode->code])

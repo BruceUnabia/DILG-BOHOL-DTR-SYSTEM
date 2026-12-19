@@ -10,6 +10,53 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Inertia\Testing\AssertableInertia as Assert;
 
+test('HR Form 48 exports apply the default lunch only to a single Field Officer pair', function () {
+    $fieldOfficer = employeeAt();
+    $fieldOfficer->user->update(['role' => UserRole::FieldOfficer]);
+    $opd = employeeAt($fieldOfficer->defaultWorkplace);
+    $opd->user->update(['role' => UserRole::Opd]);
+
+    foreach ([$fieldOfficer, $opd] as $employee) {
+        $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create([
+            'effective_at' => '2026-11-05 08:15:00',
+        ]);
+        AttendanceRecord::factory()->timeOutFor($arrival)->create(['effective_at' => '2026-11-05 17:25:00']);
+    }
+
+    foreach ([['08:10', '12:10'], ['13:15', '17:20']] as [$timeIn, $timeOut]) {
+        $arrival = AttendanceRecord::factory()->for($fieldOfficer)->for($fieldOfficer->defaultWorkplace)->create([
+            'effective_at' => '2026-11-06 '.$timeIn,
+        ]);
+        AttendanceRecord::factory()->timeOutFor($arrival)->create(['effective_at' => '2026-11-06 '.$timeOut]);
+    }
+
+    $this->actingAs(User::factory()->humanResources()->create());
+    $range = ['date_from' => '2026-11-05', 'date_to' => '2026-11-06'];
+    $fieldOfficerFilters = ['employee_id' => $fieldOfficer->id, ...$range];
+    $csv = $this->get(route('admin.daily-time-record.download', $fieldOfficerFilters))->assertOk();
+    expect($csv->streamedContent())->toContain(
+        '5,"8:15 AM","12:00 PM","1:00 PM","5:25 PM",,',
+        '6,"8:10 AM","12:10 PM","1:15 PM","5:20 PM",,',
+    );
+    $opdCsv = $this->get(route('admin.daily-time-record.download', ['employee_id' => $opd->id, ...$range]))->assertOk();
+    expect($opdCsv->streamedContent())->toContain('5,"8:15 AM",,,"5:25 PM",,');
+
+    $xlsx = $this->get(route('admin.daily-time-record.download', $fieldOfficerFilters + ['format' => 'xlsx']))->assertOk();
+    $file = $xlsx->baseResponse->getFile()->getPathname();
+    $zip = new ZipArchive;
+    expect($zip->open($file))->toBeTrue();
+    try {
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        expect($sheet)->toContain(
+            '<c r="C10" s="0" t="inlineStr"><is><t xml:space="preserve">12:00 PM</t>',
+            '<c r="D10" s="0" t="inlineStr"><is><t xml:space="preserve">1:00 PM</t>',
+        );
+    } finally {
+        $zip->close();
+        unlink($file);
+    }
+});
+
 test('office admins can review and download Form 48 data with approved Official Business spans', function () {
     $employee = employeeAt();
     $office = ['workplace_id' => $employee->default_workplace_id, 'employee_id' => $employee->id];
@@ -133,6 +180,34 @@ test('HR defaults to the whole current month and exports scoped data as CSV and 
 
     $this->assertDatabaseHas('audit_logs', ['action' => 'dtr.exported', 'workplace_id' => $employee->default_workplace_id]);
 });
+test('a Field Officer DTR includes approved Official Business spanning into the selected period', function () {
+    $officer = employeeAt();
+    $officer->user->update(['role' => UserRole::FieldOfficer]);
+    OutsideWorkRecord::factory()->for($officer)->create([
+        'work_date' => '2026-11-30',
+        'work_end_date' => '2026-12-02',
+        'period' => OfficialBusinessPeriod::Morning,
+        'status' => RequestStatus::Approved,
+        'activity_name' => 'Site visits',
+        'location' => 'City Hall',
+    ]);
+    OutsideWorkRecord::factory()->for($officer)->create([
+        'work_date' => '2026-12-03',
+        'period' => OfficialBusinessPeriod::Afternoon,
+        'status' => RequestStatus::Endorsed,
+    ]);
+
+    $response = $this->actingAs($officer->user)->get(route('attendance.daily-time-record', [
+        'date_from' => '2026-12-01', 'date_to' => '2026-12-03',
+    ]));
+
+    $response->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('rows.0.morning', 'OB Site visits @ City Hall')
+        ->where('rows.1.morning', 'OB Site visits @ City Hall')
+        ->where('rows.2.morning', null)
+        ->where('rows.2.afternoon', null));
+});
+
 test('employees review only their own DTR for both endpoints of the selected range', function () {
     $employee = employeeAt();
     $other = employeeAt();

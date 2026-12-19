@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Form, Head } from '@inertiajs/vue3';
+import { Download } from '@lucide/vue';
+import { ref } from 'vue';
 import DailyTimeRecordTable from '@/components/dtr/DailyTimeRecordTable.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -7,34 +9,40 @@ import { Input } from '@/components/ui/input';
 import { dailyTimeRecord, downloadDailyTimeRecord } from '@/routes/attendance';
 import type { DailyTimeRecordDay } from '@/types/dtr';
 
-defineProps<{
+const props = defineProps<{
     name: string;
     code: string;
     rows: DailyTimeRecordDay[];
     filters: { date_from: string; date_to: string };
     period: string;
+    canDownload: boolean;
 }>();
+const start = ref(props.filters.date_from);
+const end = ref(props.filters.date_to);
 </script>
 
 <template>
-    <Head title="My Daily Time Record" />
     <div class="min-w-0 space-y-4">
+        <Head title="My Daily Time Record" />
         <h1 class="text-xl font-semibold tracking-tight">
             My Daily Time Record
         </h1>
+        <p class="text-sm text-muted-foreground">
+            Review up to 31 days of attendance and approved Official Business.
+        </p>
         <Form
             :action="dailyTimeRecord()"
-            class="space-y-3 rounded-xl border bg-card p-4"
+            class="grid items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
             #default="{ errors, processing }"
         >
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid gap-3 min-[420px]:grid-cols-2">
                 <label class="grid min-w-0 gap-1.5 text-sm">
                     Start date
                     <Input
                         name="date_from"
                         type="date"
                         class="min-w-0"
-                        :default-value="filters.date_from"
+                        v-model="start"
                         required
                     />
                     <InputError :message="errors.date_from" />
@@ -45,13 +53,16 @@ defineProps<{
                         name="date_to"
                         type="date"
                         class="min-w-0"
-                        :default-value="filters.date_to"
+                        :min="start"
+                        v-model="end"
                         required
                     />
                     <InputError :message="errors.date_to" />
                 </label>
             </div>
-            <Button type="submit" :disabled="processing">Review DTR</Button>
+            <Button type="submit" :disabled="processing">{{
+                processing ? 'Loading…' : 'Review records'
+            }}</Button>
         </Form>
 
         <section
@@ -65,9 +76,17 @@ defineProps<{
                         {{ name }} ({{ code }})
                     </p>
                 </div>
-                <Button variant="outline" as-child>
+                <Button
+                    v-if="
+                        canDownload &&
+                        start === filters.date_from &&
+                        end === filters.date_to
+                    "
+                    variant="outline"
+                    as-child
+                >
                     <a :href="downloadDailyTimeRecord.url({ query: filters })"
-                        >Download CSV</a
+                        ><Download /> Download CSV</a
                     >
                 </Button>
             </div>

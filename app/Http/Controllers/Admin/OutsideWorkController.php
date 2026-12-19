@@ -30,10 +30,9 @@ class OutsideWorkController extends Controller
 
         return Inertia::render('admin/OutsideWork', [
             'records' => OutsideWorkRecord::query()
-                ->with(['employee:id,employee_code,full_name', 'reviewer:id,name', 'endorser:id,name'])
-                ->when($user->isHumanResources() || $user->isOfficeAdmin(), fn (Builder $query) => $query->with('attachments:id,outside_work_record_id,name,size'))
-                ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereHas('employee', fn (Builder $employees) => $employees
-                    ->whereNotNull('default_workplace_id')->where('default_workplace_id', $user->workplace_id)))
+                ->with(['employee:id,user_id,employee_code,full_name', 'employee.user:id,role', 'reviewer:id,name', 'endorser:id,name'])
+                ->when($user->can('review-attendance-requests'), fn (Builder $query) => $query->with('attachments:id,outside_work_record_id,name,size'))
+                ->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user))
                 ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
                 ->latest('work_date')
                 ->latest('id')
@@ -45,9 +44,12 @@ class OutsideWorkController extends Controller
                     'activity_name' => $record->activity_name,
                     'reason' => $record->reason,
                     'work_date' => $record->work_date->toDateString(),
+                    'work_end_date' => $record->work_end_date?->toDateString(),
                     'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
                     'status' => $record->status->value,
+                    'can_review' => $record->employee->requestAwaitsReview($user, $record->status),
+                    'can_return' => $user->isHumanResources() && $record->status === RequestStatus::Endorsed,
                     'review_notes' => $record->review_notes,
                     'reviewer' => $record->reviewer?->name,
                     'endorser' => $record->endorser?->name,
@@ -63,7 +65,7 @@ class OutsideWorkController extends Controller
     public function downloadAttachment(Request $request, OutsideWorkRecord $outsideWork, OutsideWorkAttachment $attachment, OutsideWorkAttachments $attachments): StreamedResponse
     {
         $workplace = $outsideWork->employee->default_workplace_id;
-        abort_unless($request->user()->canAccessWorkplace($workplace), 404);
+        abort_unless($outsideWork->employee()->withinReviewAssignment($request->user())->exists(), 404);
         $response = $attachments->download($attachment);
         AuditLog::record('outside_work.attachment_downloaded', $attachment, newValues: ['request_id' => $outsideWork->id], workplaceId: $workplace);
 
@@ -74,19 +76,18 @@ class OutsideWorkController extends Controller
     {
         DB::transaction(function () use ($request, $outsideWork) {
             $reviewer = $request->user();
-            $employee = Employee::query()->lockForUpdate()->findOrFail($outsideWork->employee_id);
-            abort_unless($reviewer->canAccessWorkplace($employee->default_workplace_id), 404);
+            $employee = Employee::query()->withinReviewAssignment($reviewer)->lockForUpdate()->findOrFail($outsideWork->employee_id);
             $record = OutsideWorkRecord::query()->lockForUpdate()->findOrFail($outsideWork->id);
             $expected = $record->status;
-            $eligible = $reviewer->isOfficeAdmin() ? [RequestStatus::Pending, RequestStatus::Returned] : [RequestStatus::Endorsed];
 
-            if (! in_array($expected, $eligible, true)) {
+            if (! $employee->requestAwaitsReview($reviewer, $expected)
+                || ($request->validated('decision') === 'return' && $expected !== RequestStatus::Endorsed)) {
                 Inertia::flash('toast', ['type' => 'error', 'message' => __('This request is not awaiting your review.')]);
 
                 return;
             }
 
-            $endorse = $reviewer->isOfficeAdmin() && $request->approved();
+            $endorse = $reviewer->endorsesAttendanceRequests() && $request->approved();
             $status = match (true) {
                 $endorse => RequestStatus::Endorsed,
                 $request->validated('decision') === 'return' => RequestStatus::Returned,

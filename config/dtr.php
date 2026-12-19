@@ -4,8 +4,9 @@ return [
     'demo_logins' => [
         'pddemo' => 'pd@dilg-demo.test',
         'hrdemo' => 'hr@dilg-demo.test',
-        'admindemo' => 'admin@dilg-demo.test',
-        'userdemo' => 'employee@dilg-demo.test',
+        'fodemo' => 'field-officer@dilg-demo.test',
+        'chdemo' => 'cluster-head@dilg-demo.test',
+        'opddemo' => 'opd@dilg-demo.test',
     ],
 
     /*
@@ -34,11 +35,5 @@ return [
     */
 
     'default_geofence_radius_meters' => (int) env('DTR_DEFAULT_GEOFENCE_RADIUS_METERS', 100),
-
-    'face_verification' => [
-        'required' => (bool) env('DTR_FACE_VERIFICATION_REQUIRED', true),
-        'url' => env('DTR_FACE_VERIFICATION_URL', 'http://127.0.0.1:8181'),
-        'token' => env('DTR_FACE_VERIFICATION_TOKEN', ''),
-    ],
 
 ];

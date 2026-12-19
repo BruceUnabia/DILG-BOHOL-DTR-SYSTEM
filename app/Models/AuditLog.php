@@ -41,14 +41,14 @@ class AuditLog extends Model
     }
 
     /**
-     * Record an auditable action performed by the current user.
+     * Record an auditable action. When the actor is omitted, use the signed-in user.
      *
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
      */
-    public static function record(string $action, ?Model $auditable = null, ?array $oldValues = null, ?array $newValues = null, ?int $workplaceId = null): self
+    public static function record(string $action, ?Model $auditable = null, ?array $oldValues = null, ?array $newValues = null, ?int $workplaceId = null, ?User $actor = null): self
     {
-        $actor = Auth::user();
+        $actor ??= Auth::user();
         $workplaceId ??= match (true) {
             $auditable instanceof Workplace => $auditable->id,
             $auditable instanceof AccessCode, $auditable instanceof AttendanceRecord, $auditable instanceof User => $auditable->workplace_id,

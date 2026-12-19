@@ -48,6 +48,7 @@ const filters = reactive({
     type: props.filters.type ?? '',
     geofence_status: props.filters.geofence_status ?? '',
     location_source: props.filters.location_source ?? '',
+    photo_status: props.filters.photo_status ?? '',
     workplace_id: props.filters.workplace_id ?? '',
     date_from: props.filters.date_from ?? '',
     date_to: props.filters.date_to ?? '',
@@ -96,7 +97,7 @@ const selectClass =
         </div>
 
         <div
-            class="flex flex-wrap items-end gap-2 rounded-xl border bg-card p-3"
+            class="grid grid-cols-1 items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 [&>select]:w-full"
         >
             <select
                 v-model="filters.exception"
@@ -112,8 +113,8 @@ const selectClass =
             <Input
                 v-model="filters.search"
                 aria-label="Search attendance records"
-                placeholder="Search name, EMP code or DTR number"
-                class="w-64"
+                placeholder="Search by name, employee code or DTR number"
+                class="row-start-1 sm:col-span-2"
             />
             <select
                 v-model="filters.type"
@@ -133,6 +134,22 @@ const selectClass =
                 <option value="within">Within</option>
                 <option value="outside">Outside</option>
                 <option value="unverified">Unverified</option>
+            </select>
+            <select
+                v-model="filters.photo_status"
+                :class="selectClass"
+                aria-label="Attendance photo"
+            >
+                <option value="">All photo statuses</option>
+                <option value="has">With a photo record</option>
+                <option value="none">No photo</option>
+                <option value="awaiting_upload">Local · Pending</option>
+                <option value="uploading">Queued or uploading</option>
+                <option value="failed">Transfer failed</option>
+                <option value="uploaded">Verified on Drive</option>
+                <option value="recovery">Local + Drive</option>
+                <option value="drive">Drive only</option>
+                <option value="issues">Check storage</option>
             </select>
             <select
                 v-model="filters.location_source"
@@ -159,15 +176,15 @@ const selectClass =
                 </option>
             </select>
             <label
-                class="flex items-center gap-1 text-xs text-muted-foreground"
+                class="flex items-center gap-2 text-sm text-muted-foreground"
             >
                 From
-                <Input v-model="filters.date_from" type="date" class="w-36" />
+                <Input v-model="filters.date_from" type="date" />
             </label>
             <label
-                class="flex items-center gap-1 text-xs text-muted-foreground"
+                class="flex items-center gap-2 text-sm text-muted-foreground"
             >
-                To <Input v-model="filters.date_to" type="date" class="w-36" />
+                To <Input v-model="filters.date_to" type="date" />
             </label>
             <Button variant="ghost" size="sm" @click="reset">Clear</Button>
         </div>
@@ -205,6 +222,9 @@ const selectClass =
                         >Missing time-out</span
                     >
                     <GeofenceBadge :status="record.geofence_status" />
+                    <span class="ml-2 text-xs text-muted-foreground">{{
+                        record.photo_location
+                    }}</span>
                 </summary>
                 <div class="grid gap-1 pb-3 text-sm">
                     <p>{{ record.workplace?.name }}</p>
@@ -277,6 +297,10 @@ const selectClass =
                                 :href="show(record.id)"
                                 class="font-mono text-xs whitespace-nowrap text-muted-foreground hover:text-primary hover:underline"
                                 >{{ record.transaction_number }}</Link
+                            >
+                            <span
+                                class="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs"
+                                >{{ record.photo_location }}</span
                             >
                             <p
                                 v-if="record.missing_time_out"

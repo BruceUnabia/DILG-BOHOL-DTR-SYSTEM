@@ -175,6 +175,42 @@ test('attendance exception filters exclude same-day open time-ins and unverified
     ]))->assertInertia(fn (Assert $page) => $page->has('records.data', 1)->where('records.data.0.id', $outside->id));
 });
 
+test('a past time-in added today appears in employee history and the missing time-out queue', function () {
+    $employee = employeeAt();
+    $timeIn = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create([
+        'recorded_at' => now(),
+        'effective_at' => today()->subDay()->setTime(8, 0),
+        'source' => AttendanceSource::Correction,
+    ]);
+
+    $this->actingAs($employee->user)->get(route('attendance.history'))
+        ->assertInertia(fn (Assert $page) => $page->where('records.data.0.id', $timeIn->id)
+            ->where('records.data.0.missing_time_out', true));
+
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.attendance.index', ['exception' => 'missing_time_out']))
+        ->assertInertia(fn (Assert $page) => $page->has('records.data', 1)
+            ->where('records.data.0.id', $timeIn->id)->where('records.data.0.missing_time_out', true));
+});
+
+test('a returned correction blocks a duplicate request for the same punch', function () {
+    $employee = employeeAt();
+    $timeIn = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create();
+    CorrectionRequest::factory()->for($employee)->for($timeIn, 'attendanceRecord')->create([
+        'status' => RequestStatus::Returned,
+    ]);
+
+    $response = $this->actingAs($employee->user)->post(route('corrections.store'), [
+        'type' => 'incorrect_attendance',
+        'attendance_record_id' => $timeIn->id,
+        'proposed_time' => now()->subHour()->toDateTimeString(),
+        'reason' => 'The original punch has the wrong time.',
+    ]);
+
+    $response->assertSessionHasErrors(['attendance_record_id' => 'There is already a pending request for this record.']);
+    $this->assertDatabaseCount('correction_requests', 1);
+});
+
 test('approving an incorrect-time correction changes only the effective time and is audit logged', function () {
     $employee = employeeAt();
     $record = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'workplace_id' => $employee->default_workplace_id]);

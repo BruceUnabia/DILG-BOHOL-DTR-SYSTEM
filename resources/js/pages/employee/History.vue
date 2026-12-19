@@ -12,7 +12,9 @@ defineProps<{ records: ResourcePage<AttendanceSummary> }>();
     <div class="space-y-4">
         <Head title="Attendance history" />
         <div>
-            <h1 class="text-lg font-semibold">Attendance history</h1>
+            <h1 class="text-xl font-semibold tracking-tight">
+                Attendance history
+            </h1>
             <p class="text-sm text-muted-foreground">
                 Official times are recorded by the server.
             </p>
@@ -25,11 +27,11 @@ defineProps<{ records: ResourcePage<AttendanceSummary> }>();
             No attendance records yet.
         </p>
 
-        <ul v-else class="space-y-2">
+        <ul v-else class="divide-y overflow-hidden rounded-xl border bg-card">
             <li
                 v-for="record in records.data"
                 :key="record.id"
-                class="rounded-xl border bg-card p-3"
+                class="p-4 wrap-anywhere"
                 :class="record.voided_at ? 'opacity-60' : ''"
             >
                 <div class="flex items-start justify-between gap-2">

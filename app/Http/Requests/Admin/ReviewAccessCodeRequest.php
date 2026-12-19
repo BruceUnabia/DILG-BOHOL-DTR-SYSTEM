@@ -1,0 +1,17 @@
+<?php
+
+namespace App\Http\Requests\Admin;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class ReviewAccessCodeRequest extends FormRequest
+{
+    /** @return array<string, list<string>> */
+    public function rules(): array
+    {
+        return [
+            'decision' => ['required', 'in:approve,reject'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+}

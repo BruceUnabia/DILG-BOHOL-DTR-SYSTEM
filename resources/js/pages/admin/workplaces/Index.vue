@@ -31,8 +31,8 @@ const auth = usePage().props.auth;
                     v-if="auth.isHumanResources"
                     class="text-sm text-muted-foreground"
                 >
-                    Attendance outside the radius is still accepted but flagged
-                    red for review.
+                    Entries outside the workplace boundary are recorded and
+                    flagged for review.
                 </p>
             </div>
             <Button v-if="auth.isHumanResources" as-child

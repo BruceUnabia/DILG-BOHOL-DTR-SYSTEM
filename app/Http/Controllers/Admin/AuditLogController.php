@@ -29,9 +29,9 @@ class AuditLogController extends Controller
             'action' => ['nullable', 'string', 'max:100'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
-        ]) + ['actor_role' => UserRole::Admin->value] : [];
+        ]) : [];
         if ($hr) {
-            $filters['actor_role'] ??= UserRole::Admin->value;
+            $filters['actor_role'] ??= 'all';
         }
         $query = AuditLog::query();
         if ($hr) {

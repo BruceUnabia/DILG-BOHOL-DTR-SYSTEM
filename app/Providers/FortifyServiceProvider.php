@@ -4,8 +4,11 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Services\SingleSessionGuard;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -13,6 +16,7 @@ use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use LogicException;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -29,9 +33,35 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Auth::extend('single-session', $this->createSingleSessionGuard(...));
+
         $this->configureActions();
         $this->configureViews();
         $this->configureRateLimiting();
+    }
+
+    /** @param array{provider?: string, remember?: int} $config */
+    private function createSingleSessionGuard(Application $app, string $name, array $config): SingleSessionGuard
+    {
+        $provider = Auth::createUserProvider($config['provider'] ?? null)
+            ?? throw new LogicException('The single-session guard requires a user provider.');
+
+        $guard = new SingleSessionGuard(
+            $name,
+            $provider,
+            $app['session.store'],
+            rehashOnLogin: config()->boolean('hashing.rehash_on_login', true),
+            timeboxDuration: config()->integer('auth.timebox_duration', 200000),
+            hashKey: config()->string('app.key'),
+        );
+        $guard->setCookieJar($app['cookie']);
+        $guard->setDispatcher($app['events']);
+        $guard->setRequest($app->refresh('request', $guard, 'setRequest'));
+        if (isset($config['remember'])) {
+            $guard->setRememberDuration($config['remember']);
+        }
+
+        return $guard;
     }
 
     /**

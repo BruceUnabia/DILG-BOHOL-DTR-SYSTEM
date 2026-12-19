@@ -22,7 +22,7 @@ class AccountProfileController extends Controller
 
     public function staff(Request $request, User $user): Response
     {
-        abort_if($user->role === UserRole::Employee || ! $request->user()->canAccessWorkplace($user->workplace_id), 404);
+        abort_if($user->role->recordsAttendance() || ! $request->user()->canAccessWorkplace($user->workplace_id), 404);
         $user->load('workplace:id,name');
 
         return $this->render($request, $user);
@@ -38,7 +38,7 @@ class AccountProfileController extends Controller
             'profile' => [
                 'name' => $account instanceof Employee ? $account->full_name : $account->name,
                 'email' => $user?->email,
-                'role' => ($account instanceof User ? $account->role : UserRole::Employee)->label(),
+                'role' => ($user->role ?? UserRole::Employee)->label(),
                 'active' => $account->is_active && ($user === null || $user->is_active),
                 'employee_code' => $employee?->employee_code,
                 'position' => $employee?->position,

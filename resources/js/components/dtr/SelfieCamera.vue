@@ -13,6 +13,7 @@ const capturedFile = ref<File | null>(null);
 const error = ref<string | null>(null);
 const ready = ref(false);
 let stream: MediaStream | null = null;
+let closed = false;
 
 async function startCamera(): Promise<void> {
     error.value = null;
@@ -33,12 +34,16 @@ async function startCamera(): Promise<void> {
             audio: false,
         });
 
-        if (video.value) {
-            video.value.srcObject = stream;
-            await video.value.play();
-            ready.value = true;
+        if (closed || !video.value) {
+            stopCamera();
+            return;
         }
+
+        video.value.srcObject = stream;
+        await video.value.play();
+        ready.value = !closed;
     } catch (exception) {
+        stopCamera();
         error.value =
             exception instanceof Error && exception.name === 'NotAllowedError'
                 ? 'Camera permission was denied. Allow camera access in your browser settings.'
@@ -49,6 +54,9 @@ async function startCamera(): Promise<void> {
 function stopCamera(): void {
     stream?.getTracks().forEach((track) => track.stop());
     stream = null;
+    if (video.value) {
+        video.value.srcObject = null;
+    }
     ready.value = false;
 }
 
@@ -57,12 +65,21 @@ async function capture(): Promise<void> {
         return;
     }
 
-    const blob = await canvasToJpeg(video.value);
-    capturedFile.value = new File([blob], `selfie-${Date.now()}.jpg`, {
-        type: 'image/jpeg',
-    });
-    previewUrl.value = URL.createObjectURL(blob);
-    stopCamera();
+    error.value = null;
+    try {
+        const blob = await canvasToJpeg(video.value);
+        if (closed) {
+            return;
+        }
+
+        capturedFile.value = new File([blob], `selfie-${Date.now()}.jpg`, {
+            type: 'image/jpeg',
+        });
+        previewUrl.value = URL.createObjectURL(blob);
+        stopCamera();
+    } catch {
+        error.value = 'Could not take the photo. Try again.';
+    }
 }
 
 async function retake(): Promise<void> {
@@ -83,6 +100,7 @@ function submit(): void {
 
 onMounted(startCamera);
 onBeforeUnmount(() => {
+    closed = true;
     stopCamera();
 
     if (previewUrl.value) {

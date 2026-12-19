@@ -2,7 +2,10 @@
 
 namespace Database\Factories;
 
+use App\Enums\RequestStatus;
 use App\Models\AccessCode;
+use App\Models\AccessCodeRequest;
+use App\Models\Employee;
 use App\Models\Workplace;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
@@ -27,6 +30,18 @@ class AccessCodeFactory extends Factory
             'created_by' => null,
             'expires_at' => now()->addHours(12),
         ];
+    }
+
+    public function issuedTo(Employee $employee): static
+    {
+        return $this->state(['workplace_id' => $employee->default_workplace_id])
+            ->afterCreating(function (AccessCode $code) use ($employee): void {
+                AccessCodeRequest::factory()->for($employee)->create([
+                    'status' => RequestStatus::Approved,
+                    'reviewed_at' => now(),
+                    'access_code_id' => $code->id,
+                ]);
+            });
     }
 
     public function permanentFor(Workplace $workplace): static

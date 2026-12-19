@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Form, Head } from '@inertiajs/vue3';
+import { Form, Head, Link } from '@inertiajs/vue3';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,9 +37,8 @@ defineProps<{
 </script>
 
 <template>
-    <Head title="Audit log" />
-
     <div class="flex flex-col gap-4 p-4 md:p-6">
+        <Head title="Audit log" />
         <div>
             <h1 class="text-xl font-semibold tracking-tight">Audit log</h1>
             <p class="text-sm text-muted-foreground">
@@ -50,7 +49,7 @@ defineProps<{
         <Form
             v-if="filters"
             :action="index()"
-            class="flex flex-wrap items-end gap-3"
+            class="grid items-end gap-3 rounded-xl border bg-card p-4 text-sm font-medium sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0 [&_select]:w-full [&_select]:font-normal"
             #default="{ errors, processing }"
         >
             <label class="grid gap-1 text-sm"
@@ -60,11 +59,14 @@ defineProps<{
                     class="h-9 rounded-md border bg-background px-2"
                     :value="filters.actor_role"
                 >
-                    <option value="admin">Office Admin</option>
+                    <option value="all">All roles</option>
                     <option value="hr">HR</option>
                     <option value="pd">Provincial Director</option>
+                    <option value="cluster_head">Cluster Head</option>
+                    <option value="field_officer">Field Officer</option>
+                    <option value="opd">OPD</option>
+                    <option value="admin">Office Admin</option>
                     <option value="employee">Employee</option>
-                    <option value="all">All roles</option>
                 </select>
             </label>
             <label class="grid gap-1 text-sm"
@@ -132,10 +134,13 @@ defineProps<{
                     type="date"
                     :default-value="filters.date_to ?? ''"
             /></label>
-            <Button type="submit" :disabled="processing">Filter</Button>
+            <Button type="submit" :disabled="processing">Apply filters</Button>
+            <Button as-child variant="outline"
+                ><Link :href="index()">Reset</Link></Button
+            >
             <p
                 v-if="Object.keys(errors).length"
-                class="w-full text-sm text-destructive"
+                class="col-span-full text-sm text-destructive"
             >
                 {{ Object.values(errors)[0] }}
             </p>

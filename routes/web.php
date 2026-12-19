@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Employee\AccessCodeRequestController;
 use App\Http\Controllers\Employee\AttendanceController;
 use App\Http\Controllers\Employee\CorrectionRequestController;
 use App\Http\Controllers\Employee\OutsideWorkController;
@@ -11,12 +12,12 @@ Route::inertia('/', 'Welcome')->name('home');
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
-    // The URL encoded in printed workplace QR codes. Opening it signs the employee in (if needed)
-    // and starts attendance with the scanned code.
-    Route::get('attend', DashboardController::class)->name('attendance.scan');
+    Route::get('attend', [AttendanceController::class, 'scan'])->name('attendance.scan');
 });
 
 Route::middleware(['auth', 'verified', 'can:employee'])->group(function () {
+    Route::post('attendance/access-code-requests', AccessCodeRequestController::class)
+        ->middleware('throttle:10,1')->name('attendance.request-access-code');
     Route::post('attendance/access', [AttendanceController::class, 'access'])
         ->middleware('throttle:10,1')
         ->name('attendance.access');

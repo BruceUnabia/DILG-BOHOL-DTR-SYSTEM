@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Employee;
 
 use App\Actions\Attendance\RecordAttendance;
 use App\Actions\Attendance\ResolveDevice;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\DailyTimeRecordRequest;
 use App\Http\Requests\Attendance\RedeemAccessCodeRequest;
@@ -12,19 +13,34 @@ use App\Http\Resources\AttendanceRecordResource;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Services\Attendance\AccessCodeService;
+use App\Services\Attendance\AttendancePhotoStorage;
 use App\Services\Attendance\AttendanceTicket;
 use App\Services\Attendance\DailyTimeRecord;
-use App\Services\Attendance\FaceVerification;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class AttendanceController extends Controller
 {
+    public function scan(Request $request): RedirectResponse
+    {
+        $code = $request->query('c');
+        if ($request->user()->can('employee') && is_string($code) && strlen($code) <= 64) {
+            $request->session()->flash('scannedAttendanceCode', $code);
+        }
+
+        return to_route('dashboard');
+    }
+
     /**
      * Validate a scanned QR code or typed access code and unlock one attendance submission.
      */
@@ -45,14 +61,13 @@ class AttendanceController extends Controller
                 'name' => $redemption->accessCode->workplace->name,
             ],
             'expires_at' => $ticket->expiresAt->toIso8601String(),
-            'face_turn' => config()->boolean('dtr.face_verification.required') ? $ticket->faceTurn : null,
         ]);
     }
 
     /**
      * Record a time-in or time-out. Requires a ticket from a successful scan in this session.
      */
-    public function store(StoreAttendanceRequest $request, RecordAttendance $recordAttendance, ResolveDevice $resolveDevice, FaceVerification $faces): JsonResponse
+    public function store(StoreAttendanceRequest $request, RecordAttendance $recordAttendance, ResolveDevice $resolveDevice, AttendancePhotoStorage $photos): JsonResponse
     {
         $employee = $this->employee($request);
         $ticket = AttendanceTicket::current($request->session(), $employee);
@@ -63,21 +78,29 @@ class AttendanceController extends Controller
             ]);
         }
 
-        $faceTemplate = null;
-        if (config()->boolean('dtr.face_verification.required')) {
-            $faceTemplate = $employee->face_template;
-            $faces->verify($faceTemplate, $request->file('face_capture'), $request->file('face_followup'), $ticket->faceTurn);
-        }
+        /** @var UploadedFile $photo */
+        $photo = $request->file('photo');
+        $photoPath = AttendancePhotoStorage::DIRECTORY.Str::uuid().'.jpg';
+        try {
+            $record = DB::transaction(function () use ($employee, $request, $ticket, $recordAttendance, $resolveDevice, $photos, $photo, $photoPath) {
+                $record = $recordAttendance->handle(
+                    $employee,
+                    $request->attendanceType(),
+                    $ticket,
+                    $request->locationReading(),
+                    $resolveDevice->handle($employee, $request->input('device_id'), $request),
+                    $request->ip(),
+                    $request->validated('attendance_time'),
+                );
+                $photos->store($photo, $record, $employee->full_name, $photoPath);
 
-        $record = $recordAttendance->handle(
-            $employee,
-            $request->attendanceType(),
-            $ticket,
-            $request->locationReading(),
-            $resolveDevice->handle($employee, $request->input('device_id'), $request),
-            $request->ip(),
-            $faceTemplate,
-        );
+                return $record;
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('local')->delete($photoPath);
+
+            throw $exception;
+        }
 
         AttendanceTicket::consume($request->session());
 
@@ -115,11 +138,14 @@ class AttendanceController extends Controller
             'rows' => $report->rows($employee, $start, $end),
             'filters' => ['date_from' => $start->toDateString(), 'date_to' => $end->toDateString()],
             'period' => $report->periodLabel($start, $end),
+            'canDownload' => $request->user()->role !== UserRole::FieldOfficer,
         ]);
     }
 
     public function downloadDailyTimeRecord(DailyTimeRecordRequest $request, DailyTimeRecord $report): StreamedResponse
     {
+        abort_if($request->user()->role === UserRole::FieldOfficer, 403);
+
         $employee = $this->employee($request);
         [$start, $end] = $request->dateRange();
         $filename = sprintf('DTR-%s-%s-to-%s.csv', Str::slug($employee->employee_code), $start->toDateString(), $end->toDateString());

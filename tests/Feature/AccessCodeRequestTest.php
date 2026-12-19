@@ -1,0 +1,121 @@
+<?php
+
+use App\Enums\AccessCodeUseResult;
+use App\Enums\RequestStatus;
+use App\Enums\UserRole;
+use App\Models\AccessCode;
+use App\Models\AccessCodeRequest;
+use App\Models\User;
+use App\Models\Workplace;
+use Inertia\Testing\AssertableInertia as Assert;
+
+test('an employee requests one personal code and either reviewer can grant it once', function (UserRole $role) {
+    $employee = employeeAt();
+    $other = employeeAt($employee->defaultWorkplace);
+    $reviewer = User::factory()->create(['role' => $role, 'workplace_id' => $role === UserRole::ClusterHead ? $employee->default_workplace_id : null]);
+    $payload = ['reason' => 'QR is damaged', 'employee_id' => $other->id, 'workplace_id' => Workplace::factory()->create()->id];
+
+    $this->actingAs($employee->user)->post(route('attendance.request-access-code'), $payload)->assertRedirectToRoute('dashboard');
+    $ticket = AccessCodeRequest::sole();
+    expect($ticket)->employee_id->toBe($employee->id)->workplace_id->toBe($employee->default_workplace_id)
+        ->status->toBe(RequestStatus::Pending);
+    $this->post(route('attendance.request-access-code'), $payload)->assertSessionHasErrors('reason');
+    $this->assertDatabaseCount('access_codes', 0);
+    $this->assertDatabaseCount('access_code_requests', 1);
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('accessRequest.status', 'pending')->where('accessRequest.code', null));
+
+    $this->actingAs($reviewer)->get(route('admin.access-codes.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('pendingCount', 1)->where('requests.data.0.reason', 'QR is damaged'));
+    $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertRedirect();
+    $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'reject'])->assertSessionHasErrors('decision');
+    $code = AccessCode::sole();
+    expect($ticket->refresh())->status->toBe(RequestStatus::Approved)->access_code_id->toBe($code->id)
+        ->reviewed_by->toBe($reviewer->id);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'access_code.approved', 'user_id' => $reviewer->id]);
+
+    $this->actingAs($other->user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('accessRequest', null));
+    $this->postJson(route('attendance.access'), ['code' => $code->code])->assertUnprocessable();
+    $this->actingAs($employee->user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('accessRequest.code', $code->code)->where('accessRequest.status', 'approved'));
+    $this->post(route('attendance.request-access-code'), $payload)->assertSessionHasErrors('reason');
+    $this->postJson(route('attendance.access'), ['code' => $code->code])->assertOk();
+    $this->postJson(route('attendance.access'), ['code' => $code->code])->assertUnprocessable()
+        ->assertJsonValidationErrors(['code' => AccessCodeUseResult::Used->message()]);
+    expect($code->fresh()->use_count)->toBe(1);
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('accessRequest.status', 'used')->where('accessRequest.code', null));
+    $this->post(route('attendance.request-access-code'), $payload)->assertRedirectToRoute('dashboard');
+})->with([UserRole::ClusterHead, UserRole::HumanResources]);
+
+test('a cluster head cannot see or decide another workplace’s tickets or revoke its codes', function () {
+    $employee = employeeAt();
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
+    $code = AccessCode::factory()->issuedTo($employee)->create();
+    $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => Workplace::factory()]);
+
+    $this->actingAs($head)->get(route('admin.access-codes.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('pendingCount', 0)->has('requests.data', 0));
+    $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertNotFound();
+    $this->get(route('admin.access-codes.show', $code))->assertNotFound();
+    $this->post(route('admin.access-codes.revoke', $code))->assertNotFound();
+    expect($ticket->fresh()->status)->toBe(RequestStatus::Pending);
+    expect($code->fresh()->revoked_at)->toBeNull();
+});
+
+test('office admins and directors cannot grant codes', function (UserRole $role) {
+    $ticket = AccessCodeRequest::factory()->create();
+    $user = User::factory()->create(['role' => $role, 'workplace_id' => $ticket->workplace_id]);
+    $this->actingAs($user)->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertForbidden();
+    $this->assertDatabaseCount('access_codes', 0);
+})->with([UserRole::Admin, UserRole::ProvincialDirector]);
+
+test('rejection explains the decision and allows a fresh request', function () {
+    $employee = employeeAt();
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
+    $hr = User::factory()->humanResources()->create();
+
+    $this->actingAs($hr)->post(route('admin.access-codes.review', $ticket), ['decision' => 'return'])->assertSessionHasErrors('decision');
+    $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'reject', 'notes' => 'Scan at reception.'])->assertRedirect();
+    $this->assertDatabaseCount('access_codes', 0);
+    $this->actingAs($employee->user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('accessRequest.status', 'rejected')->where('accessRequest.notes', 'Scan at reception.'));
+    $this->post(route('attendance.request-access-code'), ['reason' => 'Still unavailable'])->assertRedirectToRoute('dashboard');
+    $this->assertDatabaseCount('access_code_requests', 2);
+});
+
+test('requests require a reason and an active assignment through approval', function () {
+    $employee = employeeAt();
+    $this->actingAs($employee->user)->post(route('attendance.request-access-code'))->assertSessionHasErrors('reason');
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
+    $employee->defaultWorkplace->update(['is_active' => false]);
+    $this->post(route('attendance.request-access-code'), ['reason' => 'No QR'])->assertSessionHasErrors(['reason' => 'Ask HR to assign an active workplace first.']);
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertSessionHasErrors('decision');
+    $this->assertDatabaseCount('access_codes', 0);
+});
+
+test('codes remain bound to the original account and assignment', function () {
+    $employee = employeeAt();
+    $code = AccessCode::factory()->issuedTo($employee)->create();
+    $employee->update(['default_workplace_id' => Workplace::factory()->create()->id]);
+    $this->actingAs($employee->user)->postJson(route('attendance.access'), ['code' => $code->code])->assertUnprocessable();
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('accessRequest', null));
+
+    $this->delete(route('profile.destroy'), ['password' => 'password'])->assertRedirectToRoute('home');
+    $replacement = User::factory()->create();
+    $employee->update(['user_id' => $replacement->id, 'default_workplace_id' => $code->workplace_id]);
+    $this->actingAs($replacement)->postJson(route('attendance.access'), ['code' => $code->code])->assertUnprocessable();
+    expect($code->fresh()->use_count)->toBe(0);
+});
+
+test('legacy shared codes cannot be used and permanent QR signs still work repeatedly', function () {
+    $employee = employeeAt();
+    $legacy = AccessCode::factory()->for($employee->defaultWorkplace)->create();
+    $qr = AccessCode::factory()->permanentFor($employee->defaultWorkplace)->create();
+
+    $this->actingAs($employee->user)->postJson(route('attendance.access'), ['code' => $legacy->code])->assertUnprocessable();
+    $this->postJson(route('attendance.access'), ['code' => $qr->qrPayload()])->assertOk();
+    $this->postJson(route('attendance.access'), ['code' => $qr->qrPayload()])->assertOk();
+    expect($qr->fresh()->use_count)->toBe(2);
+});

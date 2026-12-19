@@ -29,9 +29,9 @@ class CorrectionRequestController extends Controller
         return Inertia::render('admin/Corrections', [
             'requests' => CorrectionRequestResource::collection(
                 CorrectionRequest::query()
-                    ->with(['employee', 'attendanceRecord.workplace', 'reviewer:id,name', 'endorser:id,name'])
-                    ->when($user->isOfficeAdmin(), fn (Builder $query) => $query->whereHas('employee', fn (Builder $employees) => $employees
-                        ->where('default_workplace_id', $user->workplace_id))
+                    ->with(['employee.user:id,role', 'attendanceRecord.workplace', 'reviewer:id,name', 'endorser:id,name'])
+                    ->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user))
+                    ->when($user->isOfficeAdmin(), fn (Builder $query) => $query
                         ->where(fn (Builder $requests) => $requests->whereNull('attendance_record_id')->orWhereHas('attendanceRecord', fn (Builder $records) => $records->where('workplace_id', $user->workplace_id))))
                     ->when($filters['record'] ?? null, fn (Builder $query, int|string $id) => $query->where('attendance_record_id', $id))
                     ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))

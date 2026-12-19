@@ -23,12 +23,14 @@ class OutsideWorkAttachments
 
     private const MAX_FILES = 3;
 
+    private const MAX_FILE_KILOBYTES = 5 * 1024;
+
     /** @return array<string, mixed> */
     public static function rules(): array
     {
         return [
             'attachments' => ['sometimes', 'array', 'max:'.self::MAX_FILES],
-            'attachments.*' => ['bail', 'required', 'file', 'max:2048', 'extensions:pdf,jpg,jpeg,png,docx,xlsx',
+            'attachments.*' => ['bail', 'required', 'file', 'max:'.self::MAX_FILE_KILOBYTES, 'extensions:pdf,jpg,jpeg,png,docx,xlsx',
                 function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value instanceof UploadedFile && ! self::matchesType($value)) {
                         $fail('Choose a PDF, JPG, PNG, DOCX, or XLSX file.');

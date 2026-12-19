@@ -10,6 +10,7 @@ use App\Models\Employee;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -43,19 +44,23 @@ class CorrectionRequestController extends Controller
     public function store(StoreCorrectionRequest $request): RedirectResponse
     {
         $employee = $this->employee($request);
-        $record = $request->attendanceRecord();
 
-        $employee->correctionRequests()->create([
-            'attendance_record_id' => $record?->id,
-            'type' => $request->correctionType(),
-            'reason' => $request->string('reason')->toString(),
-            'proposed_time' => $request->date('proposed_time'),
-            'proposed_end_time' => $request->date('proposed_end_time'),
-            'proposed_details' => $request->input('proposed_details'),
-            'original_values' => $record?->only([
-                'transaction_number', 'type', 'recorded_at', 'effective_at', 'geofence_status', 'voided_at',
-            ]),
-        ]);
+        DB::transaction(function () use ($employee, $request): void {
+            $lockedEmployee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+            $record = $request->validatedAttendanceRecord($lockedEmployee);
+
+            $lockedEmployee->correctionRequests()->create([
+                'attendance_record_id' => $record?->id,
+                'type' => $request->correctionType(),
+                'reason' => $request->string('reason')->toString(),
+                'proposed_time' => $request->date('proposed_time'),
+                'proposed_end_time' => $request->date('proposed_end_time'),
+                'proposed_details' => $request->input('proposed_details'),
+                'original_values' => $record?->only([
+                    'transaction_number', 'type', 'recorded_at', 'effective_at', 'geofence_status', 'voided_at',
+                ]),
+            ]);
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Correction request submitted.')]);
 
