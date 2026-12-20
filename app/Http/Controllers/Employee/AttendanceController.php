@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Employee;
 
 use App\Actions\Attendance\RecordAttendance;
 use App\Actions\Attendance\ResolveDevice;
+use App\Enums\AttendanceSource;
+use App\Enums\AttendanceType;
+use App\Enums\RequestStatus;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\DailyTimeRecordRequest;
@@ -16,6 +19,8 @@ use App\Services\Attendance\AccessCodeService;
 use App\Services\Attendance\AttendancePhotoStorage;
 use App\Services\Attendance\AttendanceTicket;
 use App\Services\Attendance\DailyTimeRecord;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,6 +28,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -115,14 +121,39 @@ class AttendanceController extends Controller
     public function history(Request $request): Response
     {
         $employee = $this->employee($request);
+        $filters = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'type' => ['nullable', Rule::enum(AttendanceType::class)],
+            'status' => ['nullable', Rule::in(['adjusted', 'correction', 'missing', 'open', 'voided'])],
+        ]);
+        $records = $employee->attendanceRecords()
+            ->with(['workplace', 'timeOut', 'latestCorrectionRequest'])
+            ->when($filters['month'] ?? null, function (Builder $query, string $month): void {
+                $start = CarbonImmutable::parse($month.'-01');
+                $query->where('effective_at', '>=', $start)->where('effective_at', '<', $start->addMonth());
+            })
+            ->when($filters['type'] ?? null, fn (Builder $query, string $type) => $query->where('type', $type))
+            ->when($filters['status'] ?? null, function (Builder $query, string $status): void {
+                if ($status === 'voided') {
+                    $query->whereNotNull('voided_at');
+
+                    return;
+                }
+                $query->notVoided();
+                match ($status) {
+                    'missing' => $query->withoutTimeOut()->where('effective_at', '<', today()),
+                    'adjusted' => $query->where('source', AttendanceSource::Scan)->whereColumn('effective_at', '!=', 'recorded_at'),
+                    'correction' => $query->where('source', AttendanceSource::Correction),
+                    'open' => $query->whereHas('latestCorrectionRequest', fn (Builder $correction) => $correction
+                        ->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])),
+                    default => abort(422),
+                };
+            });
 
         return Inertia::render('employee/History', [
+            'filters' => $filters,
             'records' => AttendanceRecordResource::collection(
-                $employee->attendanceRecords()
-                    ->with(['workplace', 'timeOut'])
-                    ->latest('recorded_at')
-                    ->latest('id')
-                    ->paginate(20),
+                $records->latest('effective_at')->latest('id')->paginate(20)->withQueryString(),
             ),
         ]);
     }

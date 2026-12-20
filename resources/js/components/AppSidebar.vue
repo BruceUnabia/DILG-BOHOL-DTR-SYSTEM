@@ -2,6 +2,7 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import {
     Briefcase,
+    ChartNoAxesColumn,
     Cloud,
     Building2,
     ClipboardCheck,
@@ -31,11 +32,13 @@ import {
 import { dashboard } from '@/routes';
 import { dashboard as adminDashboard, map as adminMap } from '@/routes/admin';
 import { index as accessCodes } from '@/routes/admin/access-codes';
+import { index as codeMonitoring } from '@/routes/admin/access-code-monitoring';
 import { index as attendance } from '@/routes/admin/attendance';
 import { index as auditLogs } from '@/routes/admin/audit-logs';
 import { index as adminCorrections } from '@/routes/admin/corrections';
 import { index as dailyTimeRecord } from '@/routes/admin/daily-time-record';
 import { index as employees } from '@/routes/admin/employees';
+import { index as employeeMonitoring } from '@/routes/admin/employee-monitoring';
 import { index as googleDrive } from '@/routes/admin/google-drive';
 import { index as adminOutsideWork } from '@/routes/admin/outside-work';
 import { index as workplaces } from '@/routes/admin/workplaces';
@@ -56,6 +59,16 @@ const isClusterHead = computed(() => page.props.auth.isClusterHead);
 const monitoringItems = computed<NavItem[]>(() => [
     { title: 'Dashboard', href: adminDashboard(), icon: LayoutGrid },
     { title: 'Attendance', href: attendance(), icon: ListChecks },
+    ...(isHumanResources.value
+        ? [
+              {
+                  title: 'Employee Monitoring',
+                  href: employeeMonitoring(),
+                  icon: ChartNoAxesColumn,
+              },
+          ]
+        : []),
+    { title: 'Access Code Monitoring', href: codeMonitoring(), icon: KeyRound },
     { title: 'Geofence Map', href: adminMap(), icon: MapIcon },
 ]);
 

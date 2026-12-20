@@ -7,7 +7,26 @@ use App\Models\AccessCode;
 use App\Models\AccessCodeRequest;
 use App\Models\User;
 use App\Models\Workplace;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
+
+test('reviewers can open the requester profile picture from pending and reviewed code requests', function (UserRole $role) {
+    $employee = employeeAt();
+    $path = 'profile-pictures/requester.jpg';
+    Storage::fake('local')->put($path, 'requester image');
+    $employee->user->forceFill(['profile_picture_path' => $path])->save();
+    $picture = $employee->user->avatarUrl();
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
+    $reviewer = User::factory()->create(['role' => $role, 'workplace_id' => $role === UserRole::ClusterHead ? $employee->default_workplace_id : null]);
+    $this->actingAs($reviewer)->get(route('admin.access-codes.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('requests.data.0.avatar', $picture)->missing('requests.data.0.profile_picture_path'));
+    expect($this->get($picture)->assertOk()->streamedContent())->toBe('requester image');
+    $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertRedirect();
+    $this->get(route('admin.access-codes.index', ['history' => 1]))->assertInertia(fn (Assert $page) => $page->where('requests.data.0.avatar', $picture));
+    $this->get(route('admin.access-codes.show', AccessCode::sole()))->assertInertia(fn (Assert $page) => $page->where('accessCode.avatar', $picture));
+    $this->actingAs(User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => Workplace::factory()]))
+        ->get($picture)->assertForbidden();
+})->with([UserRole::HumanResources, UserRole::ClusterHead]);
 
 test('an employee requests one personal code and either reviewer can grant it once', function (UserRole $role) {
     $employee = employeeAt();
@@ -26,7 +45,7 @@ test('an employee requests one personal code and either reviewer can grant it on
         ->where('accessRequest.status', 'pending')->where('accessRequest.code', null));
 
     $this->actingAs($reviewer)->get(route('admin.access-codes.index'))->assertInertia(fn (Assert $page) => $page
-        ->where('pendingCount', 1)->where('requests.data.0.reason', 'QR is damaged'));
+        ->where('pendingCount', 1)->where('requests.data.0.reason', 'QR is damaged')->where('requests.data.0.avatar', null));
     $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertRedirect();
     $this->post(route('admin.access-codes.review', $ticket), ['decision' => 'reject'])->assertSessionHasErrors('decision');
     $code = AccessCode::sole();

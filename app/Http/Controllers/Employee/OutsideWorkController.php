@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Employee;
 
+use App\Enums\OfficialBusinessPeriod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\StoreOutsideWorkRequest;
 use App\Http\Requests\Attendance\UpdateOutsideWorkAttachmentsRequest;
@@ -22,6 +23,9 @@ class OutsideWorkController extends Controller
         $employee = $this->employee($request);
 
         return Inertia::render('employee/OutsideWork', [
+            'periods' => array_map(fn (OfficialBusinessPeriod $period) => [
+                'value' => $period->value, 'label' => $period->label(),
+            ], [OfficialBusinessPeriod::WholeDay, OfficialBusinessPeriod::Morning, OfficialBusinessPeriod::Afternoon]),
             'records' => $employee->outsideWorkRecords()
                 ->with('attachments:id,outside_work_record_id,name,size')
                 ->latest('work_date')

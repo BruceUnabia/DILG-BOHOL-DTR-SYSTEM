@@ -38,13 +38,14 @@ class AccessCodeController extends Controller
             'workplace' => $workplace,
             'validHours' => config()->integer('dtr.access_code_ttl_hours'),
             'pendingCount' => (clone $tickets)->where('status', RequestStatus::Pending)->count(),
-            'requests' => $tickets->with(['employee:id,full_name,employee_code', 'workplace:id,name', 'reviewer:id,name', 'accessCode'])
+            'requests' => $tickets->with(['employee:id,user_id,full_name,employee_code', 'employee.user:id,profile_picture_path', 'workplace:id,name', 'reviewer:id,name', 'accessCode'])
                 ->where('status', $history ? '!=' : '=', RequestStatus::Pending)
                 ->when($history, fn (Builder $query) => $query->latest('reviewed_at')->latest('id'), fn (Builder $query) => $query->oldest('id'))
                 ->paginate(15)->withQueryString()
                 ->through(fn (AccessCodeRequest $ticket) => [
                     'id' => $ticket->id,
                     'employee' => $ticket->employee->full_name,
+                    'avatar' => $ticket->requesterAvatar(),
                     'employee_code' => $ticket->employee->employee_code,
                     'workplace' => $ticket->workplace->name,
                     'reason' => $ticket->reason,
@@ -107,6 +108,7 @@ class AccessCodeController extends Controller
             'accessCode' => [
                 'id' => $accessCode->id,
                 'employee' => $accessCode->accessRequest?->employee->full_name,
+                'avatar' => $accessCode->accessRequest?->requesterAvatar(),
                 'label' => $accessCode->label,
                 'workplace' => $accessCode->workplace->name,
                 'created_by' => $accessCode->creator?->name,

@@ -2,6 +2,7 @@
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowLeft } from '@lucide/vue';
 import InputError from '@/components/InputError.vue';
+import RequesterAvatar from '@/components/dtr/RequesterAvatar.vue';
 import type { BadgeTone } from '@/components/dtr/StatusBadge.vue';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,7 @@ const props = defineProps<{
     accessCode: {
         id: number;
         employee: string | null;
+        avatar: string | null;
         label: string | null;
         workplace: string;
         created_by: string | null;
@@ -64,6 +66,12 @@ function revokeCode(): void {
         >
         <section class="grid gap-4 rounded-xl border bg-card p-5">
             <div class="flex flex-wrap items-center gap-3">
+                <RequesterAvatar
+                    v-if="accessCode.employee"
+                    :name="accessCode.employee"
+                    :src="accessCode.avatar"
+                    large
+                />
                 <h1 class="text-xl font-semibold tracking-tight">
                     {{ accessCode.employee ?? 'Legacy access code' }}
                 </h1>

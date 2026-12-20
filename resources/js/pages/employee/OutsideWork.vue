@@ -14,6 +14,7 @@ import type { RequestStatus } from '@/types/dtr';
 const online = useOnline();
 
 defineProps<{
+    periods: { value: string; label: string }[];
     records: {
         id: number;
         activity_name: string;
@@ -95,9 +96,13 @@ function attachmentError(errors: Record<string, string>): string | undefined {
                         class="h-9 w-full rounded-md border border-input px-2"
                         required
                     >
-                        <option value="whole_day">Whole day</option>
-                        <option value="morning">Morning</option>
-                        <option value="afternoon">Afternoon</option>
+                        <option
+                            v-for="period in periods"
+                            :key="period.value"
+                            :value="period.value"
+                        >
+                            {{ period.label }}
+                        </option>
                     </select>
                 </label>
             </div>

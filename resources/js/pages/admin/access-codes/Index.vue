@@ -3,6 +3,7 @@ import { Head, Link, useForm, usePoll } from '@inertiajs/vue3';
 import { Check, ChevronRight, Inbox, KeyRound, X } from '@lucide/vue';
 import { ref } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
+import RequesterAvatar from '@/components/dtr/RequesterAvatar.vue';
 import StatusBadge, { type BadgeTone } from '@/components/dtr/StatusBadge.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ const tones = {
 type Ticket = {
     id: number;
     employee: string;
+    avatar: string | null;
     employee_code: string;
     workplace: string;
     reason: string;
@@ -147,19 +149,25 @@ function submit(): void {
                 :key="ticket.id"
                 class="grid items-center gap-3 p-4 text-sm wrap-anywhere sm:p-5 xl:grid-cols-[minmax(12rem,1fr)_minmax(15rem,1.4fr)_auto] xl:gap-6"
             >
-                <div>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <h2 class="font-semibold">{{ ticket.employee }}</h2>
-                        <StatusBadge
-                            v-if="history"
-                            class="capitalize"
-                            :tone="tones[ticket.status]"
-                            :label="ticket.status"
-                        />
+                <div class="flex min-w-0 items-center gap-3">
+                    <RequesterAvatar
+                        :name="ticket.employee"
+                        :src="ticket.avatar"
+                    />
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="font-semibold">{{ ticket.employee }}</h2>
+                            <StatusBadge
+                                v-if="history"
+                                class="capitalize"
+                                :tone="tones[ticket.status]"
+                                :label="ticket.status"
+                            />
+                        </div>
+                        <p class="text-muted-foreground">
+                            {{ ticket.employee_code }} · {{ ticket.workplace }}
+                        </p>
                     </div>
-                    <p class="text-muted-foreground">
-                        {{ ticket.employee_code }} · {{ ticket.workplace }}
-                    </p>
                 </div>
                 <div class="space-y-1">
                     <p class="text-xs text-muted-foreground">
@@ -215,6 +223,11 @@ function submit(): void {
                 class="max-h-[90dvh] overflow-y-auto"
             >
                 <DialogHeader>
+                    <RequesterAvatar
+                        :name="selected.employee"
+                        :src="selected.avatar"
+                        large
+                    />
                     <DialogTitle
                         >{{
                             form.decision === 'approve' ? 'Approve' : 'Reject'

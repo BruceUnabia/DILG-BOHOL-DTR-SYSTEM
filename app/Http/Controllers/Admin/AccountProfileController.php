@@ -47,6 +47,7 @@ class AccountProfileController extends Controller
                 'picture' => $user?->avatarUrl(),
             ],
             'editUrl' => $viewer->isHumanResources() && $employee !== null ? route('admin.employees.edit', $employee) : null,
+            'monitoringUrl' => $viewer->can('hr') && $employee !== null ? route('admin.employee-monitoring.show', $employee) : null,
             'settingsUrl' => $user !== null && $user->id === $viewer->id ? route('profile.edit') : null,
         ]);
     }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccessCodeController;
+use App\Http\Controllers\Admin\AccessCodeMonitoringController;
 use App\Http\Controllers\Admin\AccountProfileController;
 use App\Http\Controllers\Admin\AttendanceRecordController;
 use App\Http\Controllers\Admin\AuditLogController;
@@ -8,12 +9,18 @@ use App\Http\Controllers\Admin\CorrectionRequestController;
 use App\Http\Controllers\Admin\DailyTimeRecordController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\EmployeeMonitoringController;
 use App\Http\Controllers\Admin\GoogleDriveController;
 use App\Http\Controllers\Admin\OutsideWorkController;
 use App\Http\Controllers\Admin\WorkplaceController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'can:admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware('can:hr')->prefix('employee-monitoring')->name('employee-monitoring.')->controller(EmployeeMonitoringController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('{employee}', 'show')->name('show');
+    });
+
     Route::middleware('can:hr')->prefix('google-drive')->name('google-drive.')->controller(GoogleDriveController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('connect', 'connect')->name('connect');
@@ -25,6 +32,8 @@ Route::middleware(['auth', 'verified', 'can:admin'])->prefix('admin')->name('adm
     });
 
     Route::middleware('can:monitor-attendance')->group(function () {
+        Route::get('access-code-monitoring', [AccessCodeMonitoringController::class, 'index'])->name('access-code-monitoring.index');
+        Route::get('access-code-monitoring/{accessRequest}', [AccessCodeMonitoringController::class, 'show'])->name('access-code-monitoring.show');
         Route::get('/', DashboardController::class)->name('dashboard');
         Route::get('attendance', [AttendanceRecordController::class, 'index'])->name('attendance.index');
         Route::get('attendance/{attendanceRecord}', [AttendanceRecordController::class, 'show'])->name('attendance.show');

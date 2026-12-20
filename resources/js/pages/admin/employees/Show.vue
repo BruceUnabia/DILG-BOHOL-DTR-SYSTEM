@@ -22,6 +22,7 @@ const props = defineProps<{
         picture: string | null;
     };
     editUrl: string | null;
+    monitoringUrl: string | null;
     settingsUrl: string | null;
 }>();
 
@@ -72,6 +73,9 @@ const employment = computed(() =>
                         :label="profile.active ? 'Active' : 'Inactive'"
                     />
                 </div>
+                <Button v-if="monitoringUrl" as-child>
+                    <Link :href="monitoringUrl">View monitoring</Link>
+                </Button>
                 <Button
                     v-if="editUrl || settingsUrl"
                     variant="outline"

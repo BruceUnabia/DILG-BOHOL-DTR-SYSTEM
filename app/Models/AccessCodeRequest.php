@@ -72,6 +72,13 @@ class AccessCodeRequest extends Model
         };
     }
 
+    public function requesterAvatar(): ?string
+    {
+        $requester = $this->employee->user;
+
+        return $requester !== null && $this->user_id === $requester->id ? $requester->avatarUrl() : null;
+    }
+
     public static function latestFor(Employee $employee): ?self
     {
         return self::query()->where('employee_id', $employee->id)

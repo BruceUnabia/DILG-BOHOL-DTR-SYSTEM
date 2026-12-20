@@ -1,101 +1,330 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Form, Head, Link } from '@inertiajs/vue3';
+import {
+    ArrowDownLeft,
+    ArrowUpRight,
+    ChevronDown,
+    SlidersHorizontal,
+} from '@lucide/vue';
+import { computed, ref } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
-import { formatDateTime } from '@/lib/dtr';
+import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { formatDate, formatDateTime, formatTime } from '@/lib/dtr';
+import { history } from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
 import type { AttendanceSummary, ResourcePage } from '@/types/dtr';
 
-defineProps<{ records: ResourcePage<AttendanceSummary> }>();
+const props = defineProps<{
+    records: ResourcePage<AttendanceSummary>;
+    filters: { month?: string; type?: string; status?: string };
+}>();
+
+const expanded = ref<number | null>(null);
+const filtered = computed(() => Object.values(props.filters).some(Boolean));
+const days = computed(() => {
+    const groups = new Map<string, AttendanceSummary[]>();
+    for (const record of props.records.data) {
+        const date = record.effective_at.slice(0, 10);
+        if (!groups.has(date)) {
+            groups.set(date, []);
+        }
+        groups.get(date)?.push(record);
+    }
+    return Array.from(groups, ([date, entries]) => ({ date, entries }));
+});
+
+function openRequest(record: AttendanceSummary): boolean {
+    return ['pending', 'endorsed', 'returned'].includes(
+        record.latest_correction_status ?? '',
+    );
+}
+function toggle(id: number): void {
+    expanded.value = expanded.value === id ? null : id;
+}
 </script>
 
 <template>
-    <div class="space-y-4">
+    <div class="min-w-0 space-y-4">
         <Head title="Attendance history" />
-        <div>
+        <header class="space-y-1">
             <h1 class="text-xl font-semibold tracking-tight">
                 Attendance history
             </h1>
             <p class="text-sm text-muted-foreground">
-                Official times are recorded by the server.
+                Select a punch to see its original time or request a correction.
             </p>
-        </div>
-
-        <p
-            v-if="records.data.length === 0"
-            class="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground"
+        </header>
+        <Form
+            :action="history()"
+            v-slot="{ processing, errors }"
+            class="flex flex-wrap items-center gap-2 border-b pb-3"
         >
-            No attendance records yet.
-        </p>
-
-        <ul v-else class="divide-y overflow-hidden rounded-xl border bg-card">
-            <li
-                v-for="record in records.data"
-                :key="record.id"
-                class="p-4 wrap-anywhere"
-                :class="record.voided_at ? 'opacity-60' : ''"
-            >
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <p class="font-medium">
-                            {{ record.type_label }}
-                            <span
-                                class="font-mono text-xs text-muted-foreground"
-                                >{{ record.transaction_number }}</span
-                            >
-                        </p>
-                        <p class="text-sm">
-                            {{ formatDateTime(record.recorded_at) }}
-                        </p>
-                        <p
-                            v-if="record.is_adjusted"
-                            class="text-xs text-sky-700 dark:text-sky-300"
+            <Input
+                name="month"
+                type="month"
+                aria-label="Month"
+                :default-value="filters.month ?? ''"
+                class="min-w-0 flex-1 basis-40 sm:max-w-52"
+            />
+            <details class="group contents">
+                <summary
+                    class="inline-flex h-10 cursor-pointer list-none items-center gap-2 rounded-md border px-3 text-sm font-medium group-open:bg-accent hover:bg-accent"
+                >
+                    <SlidersHorizontal class="size-4" /> Filters<span
+                        v-if="filters.type || filters.status"
+                        class="size-2 rounded-full bg-primary"
+                    ></span>
+                </summary>
+                <div class="order-last grid w-full grid-cols-2 gap-2 text-sm">
+                    <label class="grid min-w-0 gap-1"
+                        >Transaction
+                        <select
+                            name="type"
+                            :value="filters.type ?? ''"
+                            class="h-10 min-w-0 rounded-md border bg-background px-2"
                         >
-                            Adjusted to
-                            {{ formatDateTime(record.effective_at) }}
-                        </p>
-                        <p
-                            v-if="record.source === 'correction'"
-                            class="text-xs text-muted-foreground"
+                            <option value="">All punches</option>
+                            <option value="time_in">Time-in</option>
+                            <option value="time_out">Time-out</option>
+                        </select>
+                    </label>
+                    <label class="grid min-w-0 gap-1"
+                        >Status
+                        <select
+                            name="status"
+                            :value="filters.status ?? ''"
+                            class="h-10 min-w-0 rounded-md border bg-background px-2"
                         >
-                            Added by approved correction
-                        </p>
-                        <p
-                            v-if="record.voided_at"
-                            class="text-xs text-red-700 dark:text-red-300"
-                        >
-                            Voided
-                        </p>
-                    </div>
+                            <option value="">All statuses</option>
+                            <option value="adjusted">Adjusted</option>
+                            <option value="correction">
+                                Added by correction
+                            </option>
+                            <option value="missing">Missing time-out</option>
+                            <option value="open">Open correction</option>
+                            <option value="voided">Voided</option>
+                        </select>
+                    </label>
                 </div>
-                <p
-                    v-if="record.workplace"
-                    class="mt-2 text-xs text-muted-foreground"
-                >
-                    {{ record.workplace.name }}
-                </p>
-                <Link
-                    v-if="!record.voided_at"
-                    :href="
-                        corrections({
-                            query: {
-                                record: record.id,
-                                type: record.missing_time_out
-                                    ? 'missing_time_out'
-                                    : undefined,
-                            },
-                        })
-                    "
-                    class="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline"
-                >
-                    {{
-                        record.missing_time_out
-                            ? 'Request missing time-out'
-                            : 'Request a correction'
-                    }}
-                </Link>
-            </li>
-        </ul>
-
+            </details>
+            <Button type="submit" :disabled="processing">Apply</Button>
+            <Link
+                v-if="filtered"
+                class="px-1 text-sm text-primary underline"
+                :href="history()"
+                >Reset</Link
+            >
+            <p
+                v-for="error in errors"
+                :key="error"
+                class="w-full text-sm text-destructive"
+                role="alert"
+            >
+                {{ error }}
+            </p>
+        </Form>
+        <p
+            v-if="!days.length"
+            class="border-b py-8 text-center text-sm text-muted-foreground"
+        >
+            {{
+                filtered
+                    ? 'No punches match your filters.'
+                    : 'No attendance records yet.'
+            }}
+        </p>
+        <table v-else class="w-full table-fixed text-left text-sm tabular-nums">
+            <caption class="sr-only">
+                Attendance punches by DTR date
+            </caption>
+            <thead class="text-xs text-muted-foreground">
+                <tr class="[&>th]:pb-2 [&>th]:font-medium">
+                    <th scope="col" class="w-[29%] sm:w-32">Time</th>
+                    <th scope="col" class="w-[31%] sm:w-40">Punch</th>
+                    <th scope="col" class="hidden sm:table-cell">Workplace</th>
+                    <th scope="col" class="sm:w-40">Status</th>
+                    <th scope="col" class="w-8">
+                        <span class="sr-only">Details</span>
+                    </th>
+                </tr>
+            </thead>
+            <tbody v-for="day in days" :key="day.date">
+                <tr>
+                    <th
+                        scope="rowgroup"
+                        colspan="5"
+                        class="border-y bg-muted/60 px-2 py-2 text-xs font-semibold"
+                    >
+                        <time :datetime="day.date">{{
+                            formatDate(day.date)
+                        }}</time>
+                    </th>
+                </tr>
+                <template v-for="record in day.entries" :key="record.id">
+                    <tr
+                        class="cursor-pointer border-b focus-within:bg-accent/50 hover:bg-accent/50 [&>td]:py-3"
+                        :class="{ 'bg-primary/5': expanded === record.id }"
+                        @click="toggle(record.id)"
+                    >
+                        <td
+                            class="text-xs font-semibold whitespace-nowrap sm:text-sm"
+                            :class="{ 'line-through': record.voided_at }"
+                        >
+                            {{ formatTime(record.effective_at) }}
+                        </td>
+                        <td>
+                            <span
+                                class="inline-flex items-center gap-1 text-xs font-medium sm:text-sm"
+                            >
+                                <ArrowDownLeft
+                                    v-if="record.type === 'time_in'"
+                                    class="size-4 text-emerald-600 dark:text-emerald-400"
+                                />
+                                <ArrowUpRight
+                                    v-else
+                                    class="size-4 text-sky-600 dark:text-sky-400"
+                                />
+                                {{
+                                    record.type === 'time_in'
+                                        ? 'Time-in'
+                                        : 'Time-out'
+                                }}
+                            </span>
+                        </td>
+                        <td class="hidden pr-3 wrap-anywhere sm:table-cell">
+                            {{ record.workplace?.name }}
+                        </td>
+                        <td class="text-xs">
+                            <span
+                                v-if="record.voided_at"
+                                class="text-destructive"
+                                >Voided</span
+                            >
+                            <template v-else>
+                                <span
+                                    v-if="record.source === 'correction'"
+                                    class="block font-medium text-primary"
+                                    >Corrected</span
+                                >
+                                <span
+                                    v-else-if="record.is_adjusted"
+                                    class="block font-medium text-primary"
+                                    >Adjusted</span
+                                >
+                                <span
+                                    v-else-if="
+                                        !record.missing_time_out &&
+                                        !openRequest(record)
+                                    "
+                                    class="text-muted-foreground"
+                                    >Recorded</span
+                                >
+                                <span
+                                    v-if="record.missing_time_out"
+                                    class="block font-medium text-amber-800 dark:text-amber-300"
+                                    >Missing out</span
+                                >
+                                <span
+                                    v-if="openRequest(record)"
+                                    class="block text-muted-foreground capitalize"
+                                    >{{ record.latest_correction_status }}</span
+                                >
+                            </template>
+                        </td>
+                        <td>
+                            <button
+                                type="button"
+                                class="-my-2 inline-flex min-h-10 w-full items-center justify-center rounded focus-visible:ring-2"
+                                :aria-label="
+                                    'Details for ' + record.transaction_number
+                                "
+                                :aria-expanded="expanded === record.id"
+                                @click.stop="toggle(record.id)"
+                            >
+                                <ChevronDown
+                                    class="size-4 transition-transform"
+                                    :class="{
+                                        'rotate-180': expanded === record.id,
+                                    }"
+                                />
+                            </button>
+                        </td>
+                    </tr>
+                    <tr
+                        v-if="expanded === record.id"
+                        class="border-b bg-muted/20"
+                    >
+                        <td colspan="5" class="px-2 py-3">
+                            <dl
+                                class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs wrap-anywhere sm:text-sm [&_dt]:text-muted-foreground"
+                            >
+                                <dt>Transaction</dt>
+                                <dd class="font-mono">
+                                    {{ record.transaction_number }}
+                                </dd>
+                                <dt>Workplace</dt>
+                                <dd>
+                                    {{
+                                        record.workplace?.name ?? 'Unavailable'
+                                    }}
+                                </dd>
+                                <dt>Server time</dt>
+                                <dd>
+                                    {{ formatDateTime(record.recorded_at) }}
+                                </dd>
+                                <dt v-if="record.is_adjusted">DTR time</dt>
+                                <dd v-if="record.is_adjusted">
+                                    {{ formatDateTime(record.effective_at) }}
+                                </dd>
+                                <template v-if="record.latest_correction_status"
+                                    ><dt>Correction</dt>
+                                    <dd>
+                                        <RequestStatusBadge
+                                            :status="
+                                                record.latest_correction_status
+                                            "
+                                        /></dd
+                                ></template>
+                            </dl>
+                            <p
+                                v-if="record.source === 'correction'"
+                                class="mt-2 text-xs text-muted-foreground"
+                            >
+                                Added by approved correction
+                            </p>
+                            <Link
+                                v-if="!record.voided_at && !openRequest(record)"
+                                :href="
+                                    corrections({
+                                        query: {
+                                            record: record.id,
+                                            type: record.missing_time_out
+                                                ? 'missing_time_out'
+                                                : undefined,
+                                        },
+                                    })
+                                "
+                                class="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
+                            >
+                                {{
+                                    record.missing_time_out
+                                        ? 'Request missing time-out'
+                                        : 'Request a correction'
+                                }}
+                            </Link>
+                            <Link
+                                v-else-if="!record.voided_at"
+                                :href="corrections()"
+                                class="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline"
+                                >View correction requests</Link
+                            >
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
         <PaginationLinks
             :links="records.meta.links"
             :from="records.meta.from"

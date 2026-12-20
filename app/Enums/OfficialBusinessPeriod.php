@@ -11,9 +11,9 @@ enum OfficialBusinessPeriod: string
     public function label(): string
     {
         return match ($this) {
-            self::Morning => 'Morning',
-            self::Afternoon => 'Afternoon',
-            self::WholeDay => 'Whole day',
+            self::Morning => 'Half-day Morning',
+            self::Afternoon => 'Half-day Afternoon',
+            self::WholeDay => 'Whole Day',
         };
     }
 }
