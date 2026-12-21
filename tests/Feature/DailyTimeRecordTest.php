@@ -8,7 +8,139 @@ use App\Models\AttendanceRecord;
 use App\Models\OutsideWorkRecord;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+
+/** @return array<string, string> */
+function form48Parts(TestResponse $response): array
+{
+    $file = $response->baseResponse->getFile()->getPathname();
+    $zip = new ZipArchive;
+    expect($zip->open($file))->toBeTrue();
+    try {
+        $parts = [];
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $parts[$zip->getNameIndex($index)] = $zip->getFromIndex($index);
+        }
+
+        return $parts;
+    } finally {
+        $zip->close();
+        unlink($file);
+    }
+}
+
+/** @return array<string, SimpleXMLElement> */
+function form48Cells(string $xml): array
+{
+    $cells = [];
+    foreach (simplexml_load_string($xml)->sheetData->row as $row) {
+        foreach ($row->c as $cell) {
+            $cells[(string) $cell['r']] = $cell;
+        }
+    }
+
+    return $cells;
+}
+
+test('HR prints two matching portrait A4 copies of a partial month with approved multi-day business', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-16'));
+    $employee = employeeAt();
+    $employee->update(['full_name' => 'SAMPLE & TEST']);
+    config([
+        'dtr.form_48.in_charge' => 'OFFICER & REVIEWER',
+        'dtr.form_48.position' => 'LGOO VI/Program Manager',
+        'dtr.form_48.holidays' => ['2026-11-02' => 'ALL SOULS DAY', '2026-11-04' => 'HOLIDAY C.P.G DAY', '2026-11-05' => 'Office closed'],
+    ]);
+    foreach ([['08:52', '12:01'], ['12:31', '17:53']] as [$in, $out]) {
+        $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create([
+            'effective_at' => '2026-11-05 '.$in,
+        ]);
+        AttendanceRecord::factory()->timeOutFor($arrival)->create(['effective_at' => '2026-11-05 '.$out]);
+    }
+    $activity = 'OB @Bohol Tropics CALIBRATION AND DATA ANALYTICS OF THE SEAL OF GOOD LOCAL GOVERNANCE (SGLG) MOCK ASSESSMENT';
+    foreach ([
+        ['09', '10', $activity],
+        ['12', '13', $activity],
+        ['16', '16', 'Outside selection'],
+    ] as [$from, $to, $label]) {
+        OutsideWorkRecord::factory()->for($employee)->create([
+            'work_date' => '2026-11-'.$from, 'work_end_date' => '2026-11-'.$to,
+            'period' => OfficialBusinessPeriod::WholeDay, 'status' => RequestStatus::Approved,
+            'activity_name' => $label, 'location' => '',
+        ]);
+    }
+
+    $response = $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.daily-time-record.download', [
+            'employee_id' => $employee->id, 'date_from' => '2026-11-01', 'date_to' => '2026-11-15', 'format' => 'xlsx',
+        ]))->assertDownload('DTR-emp-001-2026-11-01-to-2026-11-15.xlsx');
+
+    $parts = form48Parts($response);
+    $workbook = simplexml_load_string($parts['xl/workbook.xml']);
+    expect((string) $workbook->definedNames->definedName)->toBe("'DTR 1 EMP-001'!".'$A$1:$P$58');
+    $xml = $parts['xl/worksheets/sheet1.xml'];
+    $sheet = simplexml_load_string($xml);
+    expect((string) $sheet->sheetPr->pageSetUpPr['fitToPage'])->toBe('1')
+        ->and((string) $sheet->pageSetup['paperSize'])->toBe('9')
+        ->and((string) $sheet->pageSetup['orientation'])->toBe('portrait')
+        ->and((string) $sheet->pageSetup['fitToWidth'])->toBe('1')
+        ->and((string) $sheet->pageSetup['fitToHeight'])->toBe('1');
+    expect($xml)->toContain('B23:E24', 'K23:N24', 'B26:E27', 'K26:N27')
+        ->not->toContain('Outside selection', 'Office closed');
+    $cells = form48Cells($xml);
+    foreach (['A5', 'J5', 'A51', 'J51'] as $address) {
+        expect((string) $cells[$address]->is->t)->toBe($employee->full_name);
+    }
+    foreach (['C8', 'L8'] as $address) {
+        expect((string) $cells[$address]->is->t)->toBe('November 1-15, 2026');
+    }
+    foreach (['B', 'K'] as $column) {
+        expect((string) $cells[$column.'15']->is->t)->toBe('SUNDAY')
+            ->and((string) $cells[$column.'16']->is->t)->toBe('ALL SOULS DAY')
+            ->and((string) $cells[$column.'23']->is->t)->toBe($activity)
+            ->and((string) $cells[$column.'29']->is->t)->toBe('SUNDAY')
+            ->and((string) $cells[$column.'30']->v)->toBe('');
+    }
+    foreach (['BCDE', 'KLMN'] as $columns) {
+        $minutes = array_map(fn (string $column) => (int) round((float) $cells[$column.'19']->v * 1440), str_split($columns));
+        expect($minutes)->toBe([532, 721, 751, 353]);
+    }
+    expect((string) $cells['J45']->v)->toBe('31')
+        ->and((string) $cells['J56']->v)->toBe('OFFICER & REVIEWER')
+        ->and((string) $cells['A57']->is->t)->toBe('LGOO VI/Program Manager')
+        ->and((string) $cells['P29']->f)->toBe('IF(G29="","",G29)');
+});
+
+test('HR workbooks keep cross-month dates and half-day entries on the correct employee sheet', function () {
+    $employee = employeeAt();
+    $other = employeeAt();
+    foreach ([['2026-11-30', OfficialBusinessPeriod::Morning], ['2026-12-01', OfficialBusinessPeriod::Afternoon]] as [$date, $period]) {
+        OutsideWorkRecord::factory()->for($other)->create([
+            'work_date' => $date, 'period' => $period, 'status' => RequestStatus::Approved,
+            'activity_name' => 'Site visit', 'location' => '',
+        ]);
+    }
+
+    $response = $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.daily-time-record.download', [
+            'date_from' => '2026-11-30', 'date_to' => '2026-12-01', 'format' => 'xlsx',
+        ]))->assertOk();
+
+    $parts = form48Parts($response);
+    $workbook = simplexml_load_string($parts['xl/workbook.xml']);
+    expect((string) $workbook->definedNames->definedName[1])->toBe("'DTR 2 EMP-002'!".'$A$1:$P$58');
+    expect($parts['xl/worksheets/sheet1.xml'])->not->toContain('OB Site visit');
+    expect((string) form48Cells($parts['xl/worksheets/sheet1.xml'])['A5']->is->t)->toBe($employee->full_name);
+    $xml = $parts['xl/worksheets/sheet2.xml'];
+    expect($xml)->toContain('B15:C15', 'K15:L15', 'D16:E16', 'M16:N16');
+    $cells = form48Cells($xml);
+    expect((string) $cells['A5']->is->t)->toBe($other->full_name)
+        ->and((string) $cells['A15']->is->t)->toBe('11-30')
+        ->and((string) $cells['J16']->is->t)->toBe('12-01')
+        ->and((string) $cells['K15']->is->t)->toBe('OB Site visit')
+        ->and((string) $cells['D16']->is->t)->toBe('OB Site visit');
+});
 
 test('HR Form 48 exports apply the default lunch only to a single Field Officer pair', function () {
     $fieldOfficer = employeeAt();
@@ -42,19 +174,11 @@ test('HR Form 48 exports apply the default lunch only to a single Field Officer 
     expect($opdCsv->streamedContent())->toContain('5,"8:15 AM",,,"5:25 PM",,');
 
     $xlsx = $this->get(route('admin.daily-time-record.download', $fieldOfficerFilters + ['format' => 'xlsx']))->assertOk();
-    $file = $xlsx->baseResponse->getFile()->getPathname();
-    $zip = new ZipArchive;
-    expect($zip->open($file))->toBeTrue();
-    try {
-        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
-        expect($sheet)->toContain(
-            '<c r="C10" s="0" t="inlineStr"><is><t xml:space="preserve">12:00 PM</t>',
-            '<c r="D10" s="0" t="inlineStr"><is><t xml:space="preserve">1:00 PM</t>',
-        );
-    } finally {
-        $zip->close();
-        unlink($file);
-    }
+    $parts = form48Parts($xlsx);
+    $cells = form48Cells($parts['xl/worksheets/sheet1.xml']);
+    expect((float) $cells['C19']->v)->toBe(0.5)
+        ->and((int) round((float) $cells['D19']->v * 1440))->toBe(60)
+        ->and((string) $cells['D19']->f)->toBe('TIME(13,0,0)-0.5');
 });
 
 test('office admins can review and download Form 48 data with approved Official Business spans', function () {
@@ -124,6 +248,7 @@ test('PD can review and export across workplaces while admins remain scoped to t
 
     $this->actingAs($admin)->get(route('admin.daily-time-record.index', $filters))->assertNotFound();
     $this->get(route('admin.daily-time-record.download', $filters))->assertNotFound();
+    $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print']))->assertNotFound();
 
     $pd = User::factory()->create(['role' => UserRole::ProvincialDirector]);
     $this->actingAs($pd)->get(route('admin.daily-time-record.index', $filters))->assertOk()
@@ -158,6 +283,17 @@ test('HR defaults to the whole current month and exports scoped data as CSV and 
             ->where('reports.total', 2)->has('reports.data.0.rows', 31));
 
     $filters = ['workplace_id' => $employee->default_workplace_id, 'date_from' => '2026-12-01', 'date_to' => '2026-12-15'];
+    $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print']))
+        ->assertSessionHasErrors('employee_id');
+    $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print', 'employee_id' => $employee->id]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Form48Print')
+        ->where('name', $employee->full_name)
+        ->where('period', 'December 1-15, 2026')
+        ->where('crossesMonth', false)
+        ->has('rows', 58)
+        ->where('rows.16.cells.1.value', 'OB Office visit @ City Hall')
+        ->where('rows.16.cells.1.width', 4)
+        ->where('rows.50.cells.0.value', $employee->full_name));
     $csv = $this->get(route('admin.daily-time-record.download', $filters))->assertDownload('DTR-all-2026-12-01-to-2026-12-15.csv');
     expect($csv->streamedContent())
         ->toContain('Employee code', "'=Employee sample", '2026-12-03', 'OB Office visit @ City Hall')
@@ -165,21 +301,16 @@ test('HR defaults to the whole current month and exports scoped data as CSV and 
 
     $xlsx = $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'xlsx']))
         ->assertDownload('DTR-all-2026-12-01-to-2026-12-15.xlsx');
-    $file = $xlsx->baseResponse->getFile()->getPathname();
-    $zip = new ZipArchive;
-    expect($zip->open($file))->toBeTrue();
-    try {
-        $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
-        expect(simplexml_load_string($xml))->not->toBeFalse()
-            ->and($xml)->toContain('B12:E12', 'K12:N12', 'OB Office visit @ City Hall', 'Employee signature', 'In Charge signature')
-            ->and($zip->locateName('xl/worksheets/sheet2.xml'))->toBeFalse();
-    } finally {
-        $zip->close();
-        unlink($file);
-    }
+    $parts = form48Parts($xlsx);
+    $xml = $parts['xl/worksheets/sheet1.xml'];
+    expect(simplexml_load_string($xml))->not->toBeFalse()
+        ->and($xml)->toContain('B17:E17', 'K17:N17', 'OB Office visit @ City Hall', 'In Charge')
+        ->and((string) form48Cells($xml)['A51']->is->t)->toBe('=Employee sample')
+        ->and(isset($parts['xl/worksheets/sheet2.xml']))->toBeFalse();
 
     $this->assertDatabaseHas('audit_logs', ['action' => 'dtr.exported', 'workplace_id' => $employee->default_workplace_id]);
 });
+
 test('a Field Officer DTR includes approved Official Business spanning into the selected period', function () {
     $officer = employeeAt();
     $officer->user->update(['role' => UserRole::FieldOfficer]);
@@ -262,6 +393,15 @@ test('employees review only their own DTR for both endpoints of the selected ran
         ->assertDownload('DTR-emp-001-2026-11-30-to-2026-12-01.csv');
     expect($csv->streamedContent())->toContain('8:12 AM', 'OB Site visit @ Provincial office')
         ->not->toContain('7:13 AM');
+
+    $this->get(route('attendance.download-daily-time-record', $range + ['format' => 'print', 'employee_id' => $other->id]))
+        ->assertInertia(fn (Assert $page) => $page->component('Form48Print')
+            ->where('name', $employee->full_name)
+            ->where('crossesMonth', true)
+            ->where('rows.14.cells.0.value', '11-30')
+            ->where('rows.14.cells.1.value', '8:12 AM')
+            ->where('rows.15.cells.0.value', '12-01')
+            ->where('rows.15.cells.3.value', 'OB Site visit @ Provincial office'));
 
     $this->get(route('admin.daily-time-record.download', $range))->assertForbidden();
     $this->get(route('attendance.daily-time-record', ['date_from' => '2026-11-01', 'date_to' => '2026-12-02']))

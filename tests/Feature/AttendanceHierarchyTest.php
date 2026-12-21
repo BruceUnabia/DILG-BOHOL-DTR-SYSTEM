@@ -139,16 +139,25 @@ test('only HR can download a Field Officer DTR, including in consolidated report
     $this->actingAs($officer->user)->get(route('attendance.daily-time-record'))
         ->assertInertia(fn (Assert $page) => $page->where('canDownload', false));
     $this->get(route('attendance.download-daily-time-record'))->assertForbidden();
+    $this->get(route('attendance.download-daily-time-record', ['format' => 'print']))->assertForbidden();
 
     foreach ([$clusterHead, $officeAdmin, $director] as $reviewer) {
         $this->actingAs($reviewer)->get(route('admin.daily-time-record.download', $filters))->assertForbidden();
+        $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print']))->assertForbidden();
     }
     $this->get(route('admin.daily-time-record.index', $filters))
-        ->assertInertia(fn (Assert $page) => $page->where('canDownloadCsv', false));
+        ->assertInertia(fn (Assert $page) => $page->where('reports.data.0.canDownload', false));
+    $this->get(route('admin.daily-time-record.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('reports.data', function ($reports) use ($officer, $opd): bool {
+            $permissions = collect($reports)->pluck('canDownload', 'id');
+
+            return $permissions[$opd->id] && ! $permissions[$officer->id];
+        }));
     $consolidated = $this->get(route('admin.daily-time-record.download'))->assertOk();
     expect($consolidated->streamedContent())->toContain($opd->employee_code)->not->toContain($officer->employee_code);
 
     $this->actingAs($hr)->get(route('admin.daily-time-record.download', $filters))->assertOk();
     $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'xlsx']))->assertOk();
+    $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print']))->assertOk();
     $this->actingAs($opd->user)->get(route('attendance.download-daily-time-record'))->assertOk();
 });

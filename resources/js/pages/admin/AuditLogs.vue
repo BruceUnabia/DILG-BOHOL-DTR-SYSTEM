@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { Form, Head, Link } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
+import { reactive } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
 import { formatDateTime } from '@/lib/dtr';
 import { index } from '@/routes/admin/audit-logs';
 import type { Paginated } from '@/types/dtr';
@@ -11,7 +14,7 @@ defineOptions({
     layout: { breadcrumbs: [{ title: 'Audit Log', href: index() }] },
 });
 
-defineProps<{
+const props = defineProps<{
     filters: {
         actor_role: string;
         user_id?: number;
@@ -34,6 +37,17 @@ defineProps<{
         created_at: string;
     }>;
 }>();
+const form = reactive({
+    actor_role: props.filters?.actor_role ?? 'all',
+    user_id: props.filters?.user_id ?? '',
+    workplace_id: props.filters?.workplace_id ?? '',
+    action: props.filters?.action ?? '',
+    date_from: props.filters?.date_from ?? '',
+    date_to: props.filters?.date_to ?? '',
+});
+const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
+    only: ['filters', 'logs'],
+});
 </script>
 
 <template>
@@ -46,18 +60,16 @@ defineProps<{
             </p>
         </div>
 
-        <Form
+        <div
             v-if="filters"
-            :action="index()"
             class="grid items-end gap-3 rounded-xl border bg-card p-4 text-sm font-medium sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0 [&_select]:w-full [&_select]:font-normal"
-            #default="{ errors, processing }"
         >
             <label class="grid gap-1 text-sm"
                 >Actor role
                 <select
                     name="actor_role"
                     class="h-9 rounded-md border bg-background px-2"
-                    :value="filters.actor_role"
+                    v-model="form.actor_role"
                 >
                     <option value="all">All roles</option>
                     <option value="hr">HR</option>
@@ -74,7 +86,7 @@ defineProps<{
                 <select
                     name="user_id"
                     class="h-9 rounded-md border bg-background px-2"
-                    :value="filters.user_id ?? ''"
+                    v-model="form.user_id"
                 >
                     <option value="">All actors</option>
                     <option
@@ -91,7 +103,7 @@ defineProps<{
                 <select
                     name="workplace_id"
                     class="h-9 rounded-md border bg-background px-2"
-                    :value="filters.workplace_id ?? ''"
+                    v-model="form.workplace_id"
                 >
                     <option value="">All workplaces</option>
                     <option
@@ -108,7 +120,7 @@ defineProps<{
                 <select
                     name="action"
                     class="h-9 rounded-md border bg-background px-2"
-                    :value="filters.action ?? ''"
+                    v-model="form.action"
                 >
                     <option value="">All actions</option>
                     <option
@@ -122,29 +134,16 @@ defineProps<{
             </label>
             <label class="grid gap-1 text-sm"
                 >From
-                <Input
-                    name="date_from"
-                    type="date"
-                    :default-value="filters.date_from ?? ''"
+                <Input name="date_from" type="date" v-model="form.date_from"
             /></label>
             <label class="grid gap-1 text-sm"
-                >To
-                <Input
-                    name="date_to"
-                    type="date"
-                    :default-value="filters.date_to ?? ''"
+                >To <Input name="date_to" type="date" v-model="form.date_to"
             /></label>
-            <Button type="submit" :disabled="processing">Apply filters</Button>
             <Button as-child variant="outline"
                 ><Link :href="index()">Reset</Link></Button
             >
-            <p
-                v-if="Object.keys(errors).length"
-                class="col-span-full text-sm text-destructive"
-            >
-                {{ Object.values(errors)[0] }}
-            </p>
-        </Form>
+            <FilterFeedback :busy="busy" :error="error" />
+        </div>
 
         <div class="overflow-x-auto rounded-xl border bg-card">
             <table class="w-full text-sm">

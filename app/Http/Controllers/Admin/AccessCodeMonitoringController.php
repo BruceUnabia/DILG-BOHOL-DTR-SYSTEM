@@ -84,6 +84,9 @@ class AccessCodeMonitoringController extends Controller
         return Inertia::render('admin/AccessCodeMonitoring', [
             'filters' => $filters, 'detail' => $detail,
             'summary' => fn () => $this->monitoring->counts(clone $query)->first(),
+            'statusTotals' => fn () => isset($filters['status'])
+                ? $this->monitoring->counts($this->monitoring->requests([...$filters, 'status' => null]))->first()
+                : null,
             'results' => fn () => $this->monitoring->results(clone $query, $filters),
             'periods' => [
                 ['label' => 'Today', 'from' => today()->toDateString(), 'to' => today()->toDateString()],

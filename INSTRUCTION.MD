@@ -1,3 +1,7 @@
+# Filtering
+
+Every module must update results automatically when a filter is selected, changed, or cleared. Do not require an Apply, Search, or Review button. Text search may wait briefly for typing to stop. Wait for a valid date range before fetching results.
+
 # Recording Session Updates
 
 At the end of each session that changes the project, add one row to [UPDATES.MD](UPDATES.MD).

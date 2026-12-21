@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { Form, Head, Link } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 import {
     ArrowDownLeft,
     ArrowUpRight,
     ChevronDown,
     SlidersHorizontal,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
 import { formatDate, formatDateTime, formatTime } from '@/lib/dtr';
 import { history } from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
@@ -22,6 +23,12 @@ const props = defineProps<{
 }>();
 
 const expanded = ref<number | null>(null);
+const form = reactive({
+    month: props.filters.month ?? '',
+    type: props.filters.type ?? '',
+    status: props.filters.status ?? '',
+});
+const { busy, error } = useAutoFilters(history.url(), () => ({ ...form }));
 const filtered = computed(() => Object.values(props.filters).some(Boolean));
 const days = computed(() => {
     const groups = new Map<string, AttendanceSummary[]>();
@@ -56,16 +63,12 @@ function toggle(id: number): void {
                 Select a punch to see its original time or request a correction.
             </p>
         </header>
-        <Form
-            :action="history()"
-            v-slot="{ processing, errors }"
-            class="flex flex-wrap items-center gap-2 border-b pb-3"
-        >
+        <div class="flex flex-wrap items-center gap-2 border-b pb-3">
             <Input
                 name="month"
                 type="month"
                 aria-label="Month"
-                :default-value="filters.month ?? ''"
+                v-model="form.month"
                 class="min-w-0 flex-1 basis-40 sm:max-w-52"
             />
             <details class="group contents">
@@ -82,7 +85,7 @@ function toggle(id: number): void {
                         >Transaction
                         <select
                             name="type"
-                            :value="filters.type ?? ''"
+                            v-model="form.type"
                             class="h-10 min-w-0 rounded-md border bg-background px-2"
                         >
                             <option value="">All punches</option>
@@ -94,7 +97,7 @@ function toggle(id: number): void {
                         >Status
                         <select
                             name="status"
-                            :value="filters.status ?? ''"
+                            v-model="form.status"
                             class="h-10 min-w-0 rounded-md border bg-background px-2"
                         >
                             <option value="">All statuses</option>
@@ -109,22 +112,14 @@ function toggle(id: number): void {
                     </label>
                 </div>
             </details>
-            <Button type="submit" :disabled="processing">Apply</Button>
             <Link
                 v-if="filtered"
                 class="px-1 text-sm text-primary underline"
                 :href="history()"
                 >Reset</Link
             >
-            <p
-                v-for="error in errors"
-                :key="error"
-                class="w-full text-sm text-destructive"
-                role="alert"
-            >
-                {{ error }}
-            </p>
-        </Form>
+            <FilterFeedback :busy="busy" :error="error" />
+        </div>
         <p
             v-if="!days.length"
             class="border-b py-8 text-center text-sm text-muted-foreground"

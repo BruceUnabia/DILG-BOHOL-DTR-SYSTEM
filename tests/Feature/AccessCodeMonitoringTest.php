@@ -63,7 +63,11 @@ test('combined filters distinguish a redeemed code from a completed attendance p
     $this->get(route('admin.access-code-monitoring.index', ['outcome' => 'recorded']))->assertInertia(fn (Assert $page) => $page
         ->has('results.data', 1)->where('results.data.0.punch_id', $punch->id));
     $this->get(route('admin.access-code-monitoring.index', ['status' => 'expired']))->assertInertia(fn (Assert $page) => $page
-        ->has('results.data', 0)->where('summary.total', 0));
+        ->has('results.data', 0)->where('summary.total', 0)
+        ->where('statusTotals.used', 2)->where('statusTotals.expired', 0));
+    $this->get(route('admin.access-code-monitoring.index', ['status' => 'pending', 'outcome' => 'recorded']))
+        ->assertInertia(fn (Assert $page) => $page->where('summary.total', 0)
+            ->where('statusTotals.total', 1)->where('statusTotals.used', 1));
 });
 
 test('the director sees attendance evidence without access to code secrets, reasons, notes or decisions', function () {

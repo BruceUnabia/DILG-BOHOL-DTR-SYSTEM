@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 import { ArrowDownLeft, ArrowUpRight } from '@lucide/vue';
-import { watchDebounced } from '@vueuse/core';
 import { reactive } from 'vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
 import { getInitials } from '@/composables/useInitials';
 import {
     formatDateTime,
@@ -54,20 +55,7 @@ const filters = reactive({
     date_to: props.filters.date_to ?? '',
 });
 
-watchDebounced(
-    filters,
-    () => {
-        const query = Object.fromEntries(
-            Object.entries(filters).filter(([, value]) => value !== ''),
-        );
-        router.get(index.url(), query, {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-        });
-    },
-    { debounce: 350, deep: true },
-);
+const { busy, error } = useAutoFilters(index.url(), () => ({ ...filters }));
 
 function reset(): void {
     Object.keys(filters).forEach(
@@ -112,6 +100,8 @@ const selectClass =
             </select>
             <Input
                 v-model="filters.search"
+                type="search"
+                maxlength="100"
                 aria-label="Search attendance records"
                 placeholder="Search by name, employee code or DTR number"
                 class="row-start-1 sm:col-span-2"
@@ -187,6 +177,7 @@ const selectClass =
                 To <Input v-model="filters.date_to" type="date" />
             </label>
             <Button variant="ghost" size="sm" @click="reset">Clear</Button>
+            <FilterFeedback :busy="busy" :error="error" />
         </div>
 
         <section

@@ -2,6 +2,12 @@
 
 | Session date | Summary |
 | --- | --- |
+| 2026-12-21 | Moved Download and Print into each employee’s DTR and added direct A4 printing for Form 48. |
+| 2026-12-21 | Made filters automatic across modules and simplified Access Code Monitoring for HR and PD on desktop and mobile. |
+| 2026-12-21 | Updated HR Form 48 exports to print two copies on one portrait A4 page and verified the November sample in Excel. |
+| 2026-12-20 | Added employee and access code monitoring, requester profile photos, and demo data, redesigned Attendance History, and clarified half-day options. |
+| 2026-12-19 | Added one-time access code requests, watermarked attendance photos, and Google Drive archiving, and improved DTR review. |
+| 2026-12-13 | Updated the interface and tightened validation for attendance and correction requests. |
 | 2026-12-11 | Added Provincial Director DTR review and scoped CSV downloads for every role. |
 | 2026-12-11 | Added employee access to their own DTR by inclusive date range. |
 | 2026-12-11 | Restyled profile settings, account profiles, and HR account forms with clearer information sections and a round profile picture. |

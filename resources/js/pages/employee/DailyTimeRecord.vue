@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Form, Head } from '@inertiajs/vue3';
-import { Download } from '@lucide/vue';
+import { Head } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import DailyTimeRecordTable from '@/components/dtr/DailyTimeRecordTable.vue';
-import InputError from '@/components/InputError.vue';
-import { Button } from '@/components/ui/button';
+import DailyTimeRecordActions from '@/components/dtr/DailyTimeRecordActions.vue';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
 import { dailyTimeRecord, downloadDailyTimeRecord } from '@/routes/attendance';
 import type { DailyTimeRecordDay } from '@/types/dtr';
 
@@ -19,6 +19,14 @@ const props = defineProps<{
 }>();
 const start = ref(props.filters.date_from);
 const end = ref(props.filters.date_to);
+const { busy, error } = useAutoFilters(
+    dailyTimeRecord.url(),
+    () => ({
+        date_from: start.value,
+        date_to: end.value,
+    }),
+    { requireDates: true, maxDays: 31 },
+);
 </script>
 
 <template>
@@ -30,11 +38,7 @@ const end = ref(props.filters.date_to);
         <p class="text-sm text-muted-foreground">
             Review up to 31 days of attendance and approved Official Business.
         </p>
-        <Form
-            :action="dailyTimeRecord()"
-            class="grid items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
-            #default="{ errors, processing }"
-        >
+        <div class="grid items-end gap-3 rounded-xl border bg-card p-4">
             <div class="grid gap-3 min-[420px]:grid-cols-2">
                 <label class="grid min-w-0 gap-1.5 text-sm">
                     Start date
@@ -45,7 +49,6 @@ const end = ref(props.filters.date_to);
                         v-model="start"
                         required
                     />
-                    <InputError :message="errors.date_from" />
                 </label>
                 <label class="grid min-w-0 gap-1.5 text-sm">
                     End date
@@ -57,13 +60,10 @@ const end = ref(props.filters.date_to);
                         v-model="end"
                         required
                     />
-                    <InputError :message="errors.date_to" />
                 </label>
             </div>
-            <Button type="submit" :disabled="processing">{{
-                processing ? 'Loading…' : 'Review records'
-            }}</Button>
-        </Form>
+            <FilterFeedback :busy="busy" :error="error" />
+        </div>
 
         <section
             aria-labelledby="dtr-period"
@@ -76,19 +76,24 @@ const end = ref(props.filters.date_to);
                         {{ name }} ({{ code }})
                     </p>
                 </div>
-                <Button
+                <DailyTimeRecordActions
                     v-if="
                         canDownload &&
+                        !busy &&
+                        !error &&
                         start === filters.date_from &&
                         end === filters.date_to
                     "
-                    variant="outline"
-                    as-child
-                >
-                    <a :href="downloadDailyTimeRecord.url({ query: filters })"
-                        ><Download /> Download CSV</a
-                    >
-                </Button>
+                    :name="name"
+                    :download-url="
+                        downloadDailyTimeRecord.url({ query: filters })
+                    "
+                    :print-url="
+                        downloadDailyTimeRecord.url({
+                            query: { ...filters, format: 'print' },
+                        })
+                    "
+                />
             </div>
             <DailyTimeRecordTable
                 :rows="rows"

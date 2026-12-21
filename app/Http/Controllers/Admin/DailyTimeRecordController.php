@@ -18,8 +18,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class DailyTimeRecordController extends Controller
 {
@@ -34,12 +33,17 @@ class DailyTimeRecordController extends Controller
             ->orderBy('full_name')->orderBy('id')->paginate(10)->withQueryString();
         if ($reports !== null) {
             $rows = $report->employeeRows($reports->getCollection(), $start, $end, $workplaceId, includeEvidence: $request->user()->can('monitor-attendance'));
-            $reports->setCollection(collect($rows)->map(fn (array $result) => [
-                'id' => $result[0]->id,
-                'name' => $result[0]->full_name,
-                'code' => $result[0]->employee_code,
-                'rows' => $result[1],
-            ]));
+            $reports->setCollection(collect($rows)->map(function (array $result) use ($isHr): array {
+                [$employee, $days, $isFieldOfficer] = $result;
+
+                return [
+                    'id' => $employee->id,
+                    'name' => $employee->full_name,
+                    'code' => $employee->employee_code,
+                    'canDownload' => $isHr || ! $isFieldOfficer,
+                    'rows' => $days,
+                ];
+            }));
         }
 
         return Inertia::render('admin/DailyTimeRecord', [
@@ -48,8 +52,6 @@ class DailyTimeRecordController extends Controller
             'workplaces' => $canReviewAll ? Workplace::query()->orderBy('name')->get(['id', 'name']) : [],
             'canReviewAll' => $canReviewAll,
             'canDownloadWorkbook' => $isHr,
-            'canDownloadCsv' => $isHr || $employeeId === null || ! (clone $employees)->whereKey($employeeId)
-                ->whereRelation('user', 'role', UserRole::FieldOfficer)->exists(),
             'filters' => [
                 'employee_id' => $employeeId,
                 'workplace_id' => $canReviewAll ? $workplaceId : null,
@@ -62,12 +64,12 @@ class DailyTimeRecordController extends Controller
         ]);
     }
 
-    public function download(DailyTimeRecordRequest $request, DailyTimeRecord $report, Form48Workbook $workbook): StreamedResponse|BinaryFileResponse
+    public function download(DailyTimeRecordRequest $request, DailyTimeRecord $report, Form48Workbook $workbook): HttpResponse
     {
         [$employeeId, $workplaceId, $start, $end] = $this->filters($request);
-        $format = $request->validate(['format' => ['nullable', Rule::in(['csv', 'xlsx'])]])['format'] ?? 'csv';
+        $format = $request->validate(['format' => ['nullable', Rule::in(['csv', 'xlsx', 'print'])]])['format'] ?? 'csv';
         abort_if($format === 'xlsx' && ! $request->user()->isHumanResources(), 403);
-        if ($employeeId === null && $request->user()->isOfficeAdmin()) {
+        if ($employeeId === null && ($request->user()->isOfficeAdmin() || $format === 'print')) {
             throw ValidationException::withMessages(['employee_id' => 'Choose an employee.']);
         }
 
@@ -82,7 +84,9 @@ class DailyTimeRecordController extends Controller
         $headers = ['Cache-Control' => 'private, no-store'];
         $selection = $employee === null ? $employees->lazyById(100) : [$employee];
 
-        if ($format === 'xlsx') {
+        if ($format === 'print') {
+            $response = $report->printResponse($request, $employee, $start, $end, $workplaceId);
+        } elseif ($format === 'xlsx') {
             $path = $workbook->create($selection, $report, $start, $end, $workplaceId);
             $response = response()->download($path, $filename, $headers + [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

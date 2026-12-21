@@ -12,9 +12,12 @@ use App\Models\OutsideWorkRecord;
 use Carbon\CarbonImmutable;
 use Generator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
+use Inertia\Inertia;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DailyTimeRecord
@@ -31,7 +34,7 @@ class DailyTimeRecord
 
     /**
      * @param  iterable<Employee>  $employees
-     * @return Generator<int, array{Employee, list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>}>
+     * @return Generator<int, array{Employee, list<array{date: string, day: int, punches: list<string>, morning: ?string, afternoon: ?string, fullDay: ?string}>, bool}>
      */
     public function employeeRows(iterable $employees, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId = null, bool $includeEvidence = false): Generator
     {
@@ -60,14 +63,15 @@ class DailyTimeRecord
                 ->groupBy('employee_id');
 
             foreach ($batch as $employee) {
+                $isFieldOfficer = $fieldOfficerIds->has($employee->id);
                 yield [$employee, $this->buildRows(
                     $start,
                     $end,
                     $punches->get($employee->id, collect()),
                     $business->get($employee->id, collect()),
-                    $fieldOfficerIds->has($employee->id),
+                    $isFieldOfficer,
                     $includeEvidence,
-                )];
+                ), $isFieldOfficer];
             }
         }
     }
@@ -215,6 +219,22 @@ class DailyTimeRecord
                 ];
             }
         }
+    }
+
+    public function printResponse(Request $request, Employee $employee, CarbonImmutable $start, CarbonImmutable $end, ?int $workplaceId = null): Response
+    {
+        $period = $this->periodLabel($start, $end);
+        $crossesMonth = ! $start->isSameMonth($end);
+        $sheet = new Form48Sheet($employee->full_name, $period, $this->rows($employee, $start, $end, $workplaceId), $crossesMonth);
+        $response = Inertia::render('Form48Print', [
+            'name' => $employee->full_name,
+            'period' => $period,
+            'crossesMonth' => $crossesMonth,
+            'rows' => $sheet->printRows(),
+        ])->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
     private function csvText(string $text): string

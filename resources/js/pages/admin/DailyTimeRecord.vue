@@ -1,18 +1,14 @@
 <script setup lang="ts">
-import { Form, Head, Link } from '@inertiajs/vue3';
-import {
-    CalendarDays,
-    ChevronDown,
-    Download,
-    FileSpreadsheet,
-    Search,
-    Users,
-} from '@lucide/vue';
+import { Head, Link } from '@inertiajs/vue3';
+import { CalendarDays, ChevronDown, Users } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
+import DailyTimeRecordActions from '@/components/dtr/DailyTimeRecordActions.vue';
 import DailyTimeRecordTable from '@/components/dtr/DailyTimeRecordTable.vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
 import { getInitials } from '@/composables/useInitials';
 import { todayDate } from '@/lib/dtr';
 import { download, index } from '@/routes/admin/daily-time-record';
@@ -32,7 +28,6 @@ const props = defineProps<{
     workplaces: { id: number; name: string }[];
     canReviewAll: boolean;
     canDownloadWorkbook: boolean;
-    canDownloadCsv: boolean;
     filters: {
         employee_id: number | null;
         workplace_id: number | null;
@@ -43,6 +38,7 @@ const props = defineProps<{
         id: number;
         name: string;
         code: string;
+        canDownload: boolean;
         rows: DailyTimeRecordDay[];
     }> | null;
     period: string;
@@ -69,6 +65,19 @@ watch(workplaceId, () => {
         employeeId.value = '';
     }
 });
+const { busy, error } = useAutoFilters(
+    index.url(),
+    () => {
+        if (!props.canReviewAll && !employeeId.value) return null;
+        return {
+            workplace_id: props.canReviewAll ? workplaceId.value : undefined,
+            employee_id: employeeId.value,
+            date_from: start.value,
+            date_to: end.value,
+        };
+    },
+    { requireDates: true, maxDays: 31 },
+);
 const changed = computed(
     () =>
         (employeeId.value || null) !== props.filters.employee_id ||
@@ -76,6 +85,12 @@ const changed = computed(
         start.value !== props.filters.date_from ||
         end.value !== props.filters.date_to,
 );
+function recordUrl(employeeId: number, format: 'xlsx' | 'csv' | 'print') {
+    return download.url({
+        query: { ...props.filters, employee_id: employeeId, format },
+    });
+}
+
 const results = computed(() =>
     props.reports?.data.map((report) => {
         const employee = props.employees.find((item) => item.id === report.id);
@@ -121,11 +136,7 @@ function selectMonth(offset: number): void {
                 days.
             </p>
         </header>
-        <Form
-            :action="index()"
-            class="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
-            #default="{ errors, processing }"
-        >
+        <div class="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
             <div
                 class="grid gap-3 text-sm font-medium sm:grid-cols-2"
                 :class="{
@@ -220,72 +231,33 @@ function selectMonth(offset: number): void {
                     <Button variant="ghost" as-child
                         ><Link :href="index()">Reset</Link></Button
                     >
-                    <Button type="submit" :disabled="processing"
-                        ><Search />{{
-                            processing ? 'Loading…' : 'Review records'
-                        }}</Button
-                    >
                 </div>
             </div>
-            <p
-                v-if="Object.keys(errors).length"
-                role="alert"
-                class="text-sm text-destructive"
-            >
-                {{ Object.values(errors)[0] }}
-            </p>
-        </Form>
+            <FilterFeedback :busy="busy" :error="error" />
+        </div>
 
         <section
             v-if="reports"
             class="min-w-0 space-y-4"
             aria-labelledby="dtr-period"
         >
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2
-                        id="dtr-period"
-                        class="flex items-center gap-2 text-lg font-semibold tracking-tight"
-                    >
-                        <CalendarDays class="size-5 text-primary" />{{ period }}
-                    </h2>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                        {{ reports.total }}
-                        {{ reports.total === 1 ? 'employee' : 'employees' }} ·
-                        {{
-                            workplaces.find(
-                                (item) => item.id === filters.workplace_id,
-                            )?.name ??
-                            (canReviewAll
-                                ? 'All workplaces'
-                                : 'Assigned workplace')
-                        }}
-                    </p>
-                </div>
-                <p
-                    v-if="changed"
-                    role="status"
-                    class="text-sm font-medium text-primary"
+            <div>
+                <h2
+                    id="dtr-period"
+                    class="flex items-center gap-2 text-lg font-semibold tracking-tight"
                 >
-                    Apply your filters to update the results and downloads.
+                    <CalendarDays class="size-5 text-primary" />{{ period }}
+                </h2>
+                <p class="mt-1 text-sm text-muted-foreground">
+                    {{ reports.total }}
+                    {{ reports.total === 1 ? 'employee' : 'employees' }} ·
+                    {{
+                        workplaces.find(
+                            (item) => item.id === filters.workplace_id,
+                        )?.name ??
+                        (canReviewAll ? 'All workplaces' : 'Assigned workplace')
+                    }}
                 </p>
-                <div v-else-if="reports.total" class="flex flex-wrap gap-2">
-                    <Button v-if="canDownloadCsv" as-child variant="outline">
-                        <a :href="download.url({ query: filters })"
-                            ><Download /> Download CSV</a
-                        >
-                    </Button>
-                    <Button v-if="canDownloadWorkbook" as-child>
-                        <a
-                            :href="
-                                download.url({
-                                    query: { ...filters, format: 'xlsx' },
-                                })
-                            "
-                            ><FileSpreadsheet /> Form 48 (XLSX)</a
-                        >
-                    </Button>
-                </div>
             </div>
             <div
                 v-if="!reports.total"
@@ -372,6 +344,29 @@ function selectMonth(offset: number): void {
                     <div
                         class="dilg-tab-panel-enter min-w-0 space-y-4 p-3 sm:p-5"
                     >
+                        <div
+                            v-if="
+                                report.canDownload &&
+                                !changed &&
+                                !busy &&
+                                !error
+                            "
+                            class="flex flex-wrap items-center justify-between gap-3"
+                        >
+                            <span class="text-sm font-medium">{{
+                                period
+                            }}</span>
+                            <DailyTimeRecordActions
+                                :name="report.name"
+                                :download-url="
+                                    recordUrl(
+                                        report.id,
+                                        canDownloadWorkbook ? 'xlsx' : 'csv',
+                                    )
+                                "
+                                :print-url="recordUrl(report.id, 'print')"
+                            />
+                        </div>
                         <DailyTimeRecordTable
                             :employee-name="report.name"
                             :rows="report.rows"

@@ -32,7 +32,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use Throwable;
 
 class AttendanceController extends Controller
@@ -173,22 +173,28 @@ class AttendanceController extends Controller
         ]);
     }
 
-    public function downloadDailyTimeRecord(DailyTimeRecordRequest $request, DailyTimeRecord $report): StreamedResponse
+    public function downloadDailyTimeRecord(DailyTimeRecordRequest $request, DailyTimeRecord $report): HttpResponse
     {
         abort_if($request->user()->role === UserRole::FieldOfficer, 403);
 
         $employee = $this->employee($request);
         [$start, $end] = $request->dateRange();
-        $filename = sprintf('DTR-%s-%s-to-%s.csv', Str::slug($employee->employee_code), $start->toDateString(), $end->toDateString());
-        $records = $report->csv($employee->full_name, $report->periodLabel($start, $end), $report->rows($employee, $start, $end));
+        $format = $request->validate(['format' => ['nullable', Rule::in(['csv', 'print'])]])['format'] ?? 'csv';
 
         AuditLog::record('dtr.exported', $employee, newValues: [
-            'format' => 'csv',
+            'format' => $format,
             'employee_id' => $employee->id,
             'workplace_id' => null,
             'date_from' => $start->toDateString(),
             'date_to' => $end->toDateString(),
         ]);
+
+        if ($format === 'print') {
+            return $report->printResponse($request, $employee, $start, $end);
+        }
+
+        $filename = sprintf('DTR-%s-%s-to-%s.csv', Str::slug($employee->employee_code), $start->toDateString(), $end->toDateString());
+        $records = $report->csv($employee->full_name, $report->periodLabel($start, $end), $report->rows($employee, $start, $end));
 
         return $report->downloadCsv($records, $filename);
     }

@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'form_48' => [
+        'in_charge' => env('DTR_IN_CHARGE', ''),
+        'position' => env('DTR_IN_CHARGE_POSITION', ''),
+        // Office holidays keyed by YYYY-MM-DD, used only on otherwise empty days.
+        'holidays' => [],
+    ],
+
     'demo_logins' => [
         'pddemo' => 'pd@dilg-demo.test',
         'hrdemo' => 'hr@dilg-demo.test',

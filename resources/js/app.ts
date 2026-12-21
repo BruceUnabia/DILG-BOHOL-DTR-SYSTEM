@@ -17,6 +17,7 @@ void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
     layout: (name) => {
         switch (true) {
+            case name === 'Form48Print':
             case name === 'Welcome':
                 return null;
             case name.startsWith('auth/'):

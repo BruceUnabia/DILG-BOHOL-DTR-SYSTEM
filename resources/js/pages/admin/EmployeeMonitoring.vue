@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { Form, Head, Link } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from '@lucide/vue';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
 import { getInitials } from '@/composables/useInitials';
 import { metrics, periodLabel } from '@/lib/employeeMonitoring';
 import type {
@@ -26,6 +28,45 @@ const props = defineProps<{
 const columns = [{ key: 'full_name', label: 'Employee' }, ...metrics] as const;
 const customRange = ref(!!props.filters.date_from);
 
+const form = reactive({
+    search: props.filters.search ?? '',
+    workplace_id: props.filters.workplace_id ?? '',
+    month: props.filters.month,
+    date_from: props.filters.date_from ?? '',
+    date_to: props.filters.date_to ?? '',
+    sort: props.filters.sort,
+    direction: props.filters.direction,
+});
+
+function toggleRange(): void {
+    if (customRange.value) {
+        form.month = form.date_from.slice(0, 7) || props.filters.month;
+    } else {
+        const month = form.month || props.filters.month;
+        const [year, number] = month.split('-').map(Number);
+        form.date_from = month + '-01';
+        form.date_to = new Date(Date.UTC(year, number, 0))
+            .toISOString()
+            .slice(0, 10);
+    }
+    customRange.value = !customRange.value;
+}
+
+const query = () => ({
+    search: form.search || undefined,
+    workplace_id: form.workplace_id || undefined,
+    sort: form.sort,
+    direction: form.direction,
+    ...(customRange.value
+        ? { date_from: form.date_from, date_to: form.date_to }
+        : { month: form.month }),
+});
+const { busy, error } = useAutoFilters(index.url(), query, {
+    requireDates: true,
+    maxDays: 31,
+    only: ['filters', 'employees'],
+});
+
 function sortLink(key: MonitoringFilters['sort']) {
     const direction =
         props.filters.sort === key
@@ -36,7 +77,12 @@ function sortLink(key: MonitoringFilters['sort']) {
               ? 'asc'
               : 'desc';
     return index({
-        query: { ...props.filters, sort: key, direction, page: undefined },
+        query: {
+            ...(error.value ? props.filters : query()),
+            sort: key,
+            direction,
+            page: undefined,
+        },
     });
 }
 </script>
@@ -53,13 +99,9 @@ function sortLink(key: MonitoringFilters['sort']) {
                 records behind it.
             </p>
         </header>
-        <Form
-            :action="index()"
+        <div
             class="grid items-end gap-3 border-y py-4 text-sm sm:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_auto]"
-            v-slot="{ processing, errors }"
         >
-            <input type="hidden" name="sort" :value="filters.sort" />
-            <input type="hidden" name="direction" :value="filters.direction" />
             <label class="grid min-w-0 gap-1.5 font-medium"
                 >Employee
                 <span class="relative"
@@ -71,7 +113,7 @@ function sortLink(key: MonitoringFilters['sort']) {
                         type="search"
                         class="pl-9 font-normal"
                         placeholder="Name or employee code"
-                        :default-value="filters.search ?? ''"
+                        v-model="form.search"
                         maxlength="100"
                     />
                 </span>
@@ -81,7 +123,7 @@ function sortLink(key: MonitoringFilters['sort']) {
                 <select
                     class="h-9 rounded-md border bg-background px-2 font-normal"
                     name="workplace_id"
-                    :value="filters.workplace_id ?? ''"
+                    v-model="form.workplace_id"
                 >
                     <option value="">All workplaces</option>
                     <option
@@ -101,7 +143,7 @@ function sortLink(key: MonitoringFilters['sort']) {
                     <button
                         type="button"
                         class="text-xs text-primary underline"
-                        @click="customRange = !customRange"
+                        @click="toggleRange"
                     >
                         {{ customRange ? 'By month' : 'Date range' }}
                     </button>
@@ -111,16 +153,14 @@ function sortLink(key: MonitoringFilters['sort']) {
                         type="date"
                         name="date_from"
                         aria-label="From"
-                        :default-value="
-                            filters.date_from ?? filters.month + '-01'
-                        "
+                        v-model="form.date_from"
                         required
                     />
                     <Input
                         type="date"
                         name="date_to"
                         aria-label="Through"
-                        :default-value="filters.date_to"
+                        v-model="form.date_to"
                         required
                     />
                 </div>
@@ -130,26 +170,15 @@ function sortLink(key: MonitoringFilters['sort']) {
                     type="month"
                     name="month"
                     required
-                    :default-value="filters.month"
+                    v-model="form.month"
                     class="font-normal"
                 />
             </div>
-            <div class="flex items-center gap-2">
-                <Button type="submit" :disabled="processing"
-                    >Apply filters</Button
-                ><Button variant="ghost" as-child
-                    ><Link :href="index()">Reset</Link></Button
-                >
-            </div>
-            <p
-                v-for="error in errors"
-                :key="error"
-                class="col-span-full text-destructive"
-                role="alert"
+            <Button variant="ghost" as-child
+                ><Link :href="index()">Reset</Link></Button
             >
-                {{ error }}
-            </p>
-        </Form>
+            <FilterFeedback :busy="busy" :error="error" />
+        </div>
         <section class="space-y-3" aria-label="Monthly totals">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 class="font-semibold">{{ periodLabel(filters) }}</h2>
