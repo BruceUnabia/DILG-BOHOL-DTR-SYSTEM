@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link } from '@inertiajs/vue3';
-import { ArrowDownLeft, ArrowUpRight } from '@lucide/vue';
-import { reactive } from 'vue';
+import { ArrowDownLeft, ArrowUpRight, RotateCcw, Search, X } from '@lucide/vue';
+import { computed, reactive } from 'vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import RequestStatusBadge from '@/components/dtr/RequestStatusBadge.vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
@@ -51,11 +52,50 @@ const filters = reactive({
     location_source: props.filters.location_source ?? '',
     photo_status: props.filters.photo_status ?? '',
     workplace_id: props.filters.workplace_id ?? '',
+    date_basis: props.filters.date_basis ?? '',
     date_from: props.filters.date_from ?? '',
     date_to: props.filters.date_to ?? '',
 });
 
-const { busy, error } = useAutoFilters(index.url(), () => ({ ...filters }));
+const photoLabels: Record<string, string> = {
+    has: 'With photo',
+    none: 'No photo',
+    awaiting_upload: 'Pending upload',
+    uploading: 'Upload in progress',
+    failed: 'Transfer failed',
+    uploaded: 'Verified on Drive',
+    recovery: 'Local + Drive',
+    drive: 'Drive only',
+    issues: 'Storage issues',
+};
+
+const hasFilters = computed(() => Object.values(filters).some(Boolean));
+const { busy, error } = useAutoFilters(
+    index.url(),
+    () => ({
+        ...filters,
+        search: filters.search.trim(),
+    }),
+    { only: ['records', 'filters'] },
+);
+
+function reconcileFilters(
+    changed: 'exception' | 'type' | 'geofence_status',
+): void {
+    const { exception, type, geofence_status } = filters;
+    if (exception === 'missing_time_out' && type === 'time_out') {
+        if (changed === 'exception') filters.type = '';
+        else filters.exception = '';
+    }
+    if (
+        (exception === 'outside' || exception === 'unverified') &&
+        geofence_status &&
+        exception !== geofence_status
+    ) {
+        if (changed === 'exception') filters.geofence_status = '';
+        else filters.exception = '';
+    }
+}
 
 function reset(): void {
     Object.keys(filters).forEach(
@@ -64,120 +104,169 @@ function reset(): void {
 }
 
 const selectClass =
-    'h-9 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
+    'h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base font-normal text-foreground sm:text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 </script>
 
 <template>
     <div class="flex flex-col gap-4 p-4 md:p-6">
         <Head title="Attendance records" />
-        <div class="space-y-1">
+        <header class="flex flex-wrap items-center justify-between gap-2">
             <h1 class="text-xl font-semibold tracking-tight">
-                {{
-                    filters.exception
-                        ? 'Attendance exceptions'
-                        : 'Attendance records'
-                }}
+                Attendance records
             </h1>
-            <p v-if="filters.exception" class="text-sm text-muted-foreground">
-                Missing time-outs appear after the day of the time-in. Location
-                flags show the recorded verification outcome.
-            </p>
-        </div>
+            <Button
+                type="button"
+                variant="outline"
+                class="h-10 cursor-pointer"
+                :disabled="!hasFilters"
+                @click="reset"
+            >
+                <RotateCcw aria-hidden="true" />Clear filters
+            </Button>
+        </header>
 
-        <div
-            class="grid grid-cols-1 items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 [&>select]:w-full"
+        <section
+            aria-label="Attendance filters"
+            class="grid grid-cols-1 gap-3 rounded-xl border bg-card p-4 min-[360px]:grid-cols-2 xl:grid-cols-4 [&>label]:grid [&>label]:min-w-0 [&>label]:grid-cols-1 [&>label]:gap-1.5 [&>label]:text-sm [&>label]:font-medium"
         >
-            <select
-                v-model="filters.exception"
-                :class="selectClass"
-                aria-label="Attendance exception"
-            >
-                <option value="">All attendance records</option>
-                <option value="all">All exceptions</option>
-                <option value="missing_time_out">Missing time-out</option>
-                <option value="unverified">Unverified location</option>
-                <option value="outside">Outside geofence</option>
-            </select>
-            <Input
-                v-model="filters.search"
-                type="search"
-                maxlength="100"
-                aria-label="Search attendance records"
-                placeholder="Search by name, employee code or DTR number"
-                class="row-start-1 sm:col-span-2"
-            />
-            <select
-                v-model="filters.type"
-                :class="selectClass"
-                aria-label="Type"
-            >
-                <option value="">All types</option>
-                <option value="time_in">Time-in</option>
-                <option value="time_out">Time-out</option>
-            </select>
-            <select
-                v-model="filters.geofence_status"
-                :class="selectClass"
-                aria-label="Geofence"
-            >
-                <option value="">All locations</option>
-                <option value="within">Within</option>
-                <option value="outside">Outside</option>
-                <option value="unverified">Unverified</option>
-            </select>
-            <select
-                v-model="filters.photo_status"
-                :class="selectClass"
-                aria-label="Attendance photo"
-            >
-                <option value="">All photo statuses</option>
-                <option value="has">With a photo record</option>
-                <option value="none">No photo</option>
-                <option value="awaiting_upload">Local · Pending</option>
-                <option value="uploading">Queued or uploading</option>
-                <option value="failed">Transfer failed</option>
-                <option value="uploaded">Verified on Drive</option>
-                <option value="recovery">Local + Drive</option>
-                <option value="drive">Drive only</option>
-                <option value="issues">Check storage</option>
-            </select>
-            <select
-                v-model="filters.location_source"
-                :class="selectClass"
-                aria-label="Source"
-            >
-                <option value="">Any source</option>
-                <option value="gps">GPS</option>
-                <option value="simulated">Simulated</option>
-                <option value="none">No location</option>
-            </select>
-            <select
-                v-model="filters.workplace_id"
-                :class="selectClass"
-                aria-label="Workplace"
-            >
-                <option value="">All workplaces</option>
-                <option
-                    v-for="workplace in workplaces"
-                    :key="workplace.id"
-                    :value="String(workplace.id)"
+            <label
+                >Search
+                <span class="relative">
+                    <Search
+                        class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                    />
+                    <Input
+                        v-model="filters.search"
+                        type="search"
+                        maxlength="100"
+                        placeholder="Name, employee code or DTR number"
+                        class="h-10 pl-9 font-normal"
+                    />
+                </span>
+            </label>
+            <label class="max-sm:col-span-full"
+                >Records
+                <select
+                    v-model="filters.exception"
+                    :class="selectClass"
+                    @change="reconcileFilters('exception')"
                 >
-                    {{ workplace.name }}
-                </option>
-            </select>
-            <label
-                class="flex items-center gap-2 text-sm text-muted-foreground"
-            >
-                From
-                <Input v-model="filters.date_from" type="date" />
+                    <option value="">All records</option>
+                    <option value="all">All exceptions</option>
+                    <option value="duplicate">Possible duplicates</option>
+                    <option value="missing_time_out">Missing time-out</option>
+                    <option value="unverified">Unverified location</option>
+                    <option value="outside">Outside geofence</option>
+                </select>
+            </label>
+            <label class="min-[360px]:max-sm:row-start-4"
+                >Type
+                <select
+                    v-model="filters.type"
+                    :class="selectClass"
+                    @change="reconcileFilters('type')"
+                >
+                    <option value="">All types</option>
+                    <option value="time_in">Time-in</option>
+                    <option value="time_out">Time-out</option>
+                </select>
+            </label>
+            <label class="max-sm:col-span-full"
+                >Workplace
+                <select v-model="filters.workplace_id" :class="selectClass">
+                    <option value="">All workplaces</option>
+                    <option
+                        v-for="workplace in workplaces"
+                        :key="workplace.id"
+                        :value="String(workplace.id)"
+                    >
+                        {{ workplace.name }}
+                    </option>
+                </select>
             </label>
             <label
-                class="flex items-center gap-2 text-sm text-muted-foreground"
-            >
-                To <Input v-model="filters.date_to" type="date" />
+                >Geofence
+                <select
+                    v-model="filters.geofence_status"
+                    :class="selectClass"
+                    @change="reconcileFilters('geofence_status')"
+                >
+                    <option value="">All locations</option>
+                    <option value="within">Within</option>
+                    <option value="outside">Outside</option>
+                    <option value="unverified">Unverified</option>
+                </select>
             </label>
-            <Button variant="ghost" size="sm" @click="reset">Clear</Button>
-            <FilterFeedback :busy="busy" :error="error" />
+            <label
+                >Date filter
+                <select v-model="filters.date_basis" :class="selectClass">
+                    <option value="">Work date</option>
+                    <option value="recorded">Date recorded</option>
+                </select>
+            </label>
+            <label
+                >From
+                <Input
+                    v-model="filters.date_from"
+                    type="date"
+                    :max="filters.date_to || undefined"
+                    class="h-10 font-normal"
+                />
+            </label>
+            <label
+                >To
+                <Input
+                    v-model="filters.date_to"
+                    type="date"
+                    :min="filters.date_from || undefined"
+                    class="h-10 font-normal"
+                />
+            </label>
+            <div
+                v-if="filters.photo_status || filters.location_source"
+                class="col-span-full flex flex-wrap gap-2"
+            >
+                <Button
+                    v-if="filters.photo_status"
+                    variant="secondary"
+                    size="sm"
+                    @click="filters.photo_status = ''"
+                >
+                    <span class="sr-only">Remove photo filter</span
+                    >{{ photoLabels[filters.photo_status]
+                    }}<X aria-hidden="true" />
+                </Button>
+                <Button
+                    v-if="filters.location_source"
+                    variant="secondary"
+                    size="sm"
+                    @click="filters.location_source = ''"
+                >
+                    <span class="sr-only">Remove</span>Location source &middot;
+                    {{
+                        filters.location_source === 'gps'
+                            ? 'GPS'
+                            : filters.location_source
+                    }}<X aria-hidden="true" />
+                </Button>
+            </div>
+        </section>
+        <div
+            class="flex min-h-5 flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"
+        >
+            <FilterFeedback v-if="busy || error" :busy="busy" :error="error" />
+            <span v-else role="status"
+                >{{ records.meta.total }}
+                {{ records.meta.total === 1 ? 'record' : 'records' }}</span
+            >
+            <span
+                v-if="
+                    filters.exception === 'missing_time_out' ||
+                    filters.exception === 'all'
+                "
+                >Missing time-outs appear the day after time-in.</span
+            >
         </div>
 
         <section
@@ -197,12 +286,15 @@ const selectClass =
                 :class="rowColors[record.geofence_status]"
             >
                 <summary class="cursor-pointer py-3 text-sm">
-                    <strong>{{
-                        record.employee?.full_name || record.transaction_number
-                    }}</strong>
+                    <EmployeeIdentity
+                        v-if="record.employee"
+                        :name="record.employee.full_name"
+                        :office="record.employee.assigned_office"
+                        class="inline-block max-w-[90%] align-top"
+                    /><strong v-else>{{ record.transaction_number }}</strong>
                     <span class="mt-1 block text-muted-foreground"
                         >{{ record.type_label }} ·
-                        {{ formatDateTime(record.recorded_at) }}</span
+                        {{ formatDateTime(record.effective_at) }}</span
                     >
                     <span v-if="record.voided_at" class="text-destructive"
                         >Voided</span
@@ -218,7 +310,7 @@ const selectClass =
                     }}</span>
                 </summary>
                 <div class="grid gap-1 pb-3 text-sm">
-                    <p>{{ record.workplace?.name }}</p>
+                    <p>Attendance site &middot; {{ record.workplace?.name }}</p>
                     <Link
                         v-if="record.latest_correction_status"
                         :href="corrections({ query: { record: record.id } })"
@@ -230,7 +322,7 @@ const selectClass =
                         />
                     </Link>
                     <p v-if="record.is_adjusted">
-                        Effective {{ formatDateTime(record.effective_at) }}
+                        Recorded {{ formatDateTime(record.recorded_at) }}
                     </p>
                     <p v-if="record.source === 'correction'">Via correction</p>
                     <p>
@@ -253,17 +345,17 @@ const selectClass =
             </details>
         </section>
         <div class="hidden overflow-x-auto rounded-xl border bg-card xl:block">
-            <table class="w-full text-sm">
+            <table class="w-full min-w-[60rem] table-fixed text-sm">
                 <thead
                     class="border-b bg-muted/50 text-left text-xs text-muted-foreground"
                 >
                     <tr>
                         <th class="px-3 py-2 font-medium">Transaction</th>
-                        <th class="px-3 py-2 font-medium">Employee</th>
+                        <th class="w-[24%] px-3 py-2 font-medium">Employee</th>
                         <th class="px-3 py-3 font-medium">Time</th>
-                        <th class="px-3 py-2 font-medium">Workplace</th>
+                        <th class="px-3 py-2 font-medium">Attendance site</th>
                         <th class="px-3 py-2 font-medium">Geofence</th>
-                        <th class="px-3 py-2 text-right font-medium">
+                        <th class="w-28 px-3 py-2 text-right font-medium">
                             Distance
                         </th>
                     </tr>
@@ -351,24 +443,16 @@ const selectClass =
                                         )
                                     }}
                                 </span>
-                                <span
-                                    class="min-w-0 font-semibold wrap-anywhere"
-                                >
-                                    {{ record.employee.full_name }}
-                                    <span
-                                        class="block text-xs font-normal text-muted-foreground"
-                                        >{{
-                                            record.employee.employee_code
-                                        }}</span
-                                    >
-                                </span>
-                            </Link>
+                                <EmployeeIdentity
+                                    :name="record.employee.full_name"
+                                    :office="record.employee.assigned_office"
+                            /></Link>
                             <span v-else>—</span>
                         </td>
                         <td class="px-3 py-3">
                             <time
-                                :datetime="record.recorded_at"
-                                :title="formatDateTime(record.recorded_at)"
+                                :datetime="record.effective_at"
+                                :title="formatDateTime(record.effective_at)"
                                 class="flex items-center gap-1.5 font-semibold whitespace-nowrap"
                             >
                                 <component
@@ -380,7 +464,7 @@ const selectClass =
                                     class="size-4 text-muted-foreground"
                                     aria-hidden="true"
                                 />
-                                {{ formatTime(record.recorded_at) }}
+                                {{ formatTime(record.effective_at) }}
                             </time>
                             <div
                                 class="text-xs whitespace-nowrap text-muted-foreground"
@@ -390,14 +474,14 @@ const selectClass =
                                         ? 'Time-in'
                                         : 'Time-out'
                                 }}
-                                · {{ formatShortDate(record.recorded_at) }}
+                                · {{ formatShortDate(record.effective_at) }}
                             </div>
                             <div
                                 v-if="record.is_adjusted"
                                 class="text-xs text-sky-700 dark:text-sky-300"
                             >
-                                Effective
-                                {{ formatDateTime(record.effective_at) }}
+                                Recorded
+                                {{ formatDateTime(record.recorded_at) }}
                             </div>
                         </td>
                         <td class="px-3 py-3 wrap-anywhere">

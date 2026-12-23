@@ -2,8 +2,10 @@
 
 use App\Enums\UserRole;
 use App\Models\AccessCode;
+use App\Models\AccessCodeRequest;
 use App\Models\AttendanceRecord;
 use App\Models\User;
+use App\Services\Attendance\DailyTimeRecord;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -17,11 +19,12 @@ test('a Field Officer can choose both punch times while the actual GPS reading a
     $employee->user->update(['role' => UserRole::FieldOfficer]);
     $location = insideLocation($employee->defaultWorkplace);
 
-    scanWorkplaceCode($this, $employee);
+    $code = scanWorkplaceCode($this, $employee);
     $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', 'attendance_time' => '08:20'])
         ->assertUnprocessable()->assertJsonValidationErrors(['latitude', 'longitude']);
     $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', 'attendance_time' => '12:00', ...$location])
         ->assertUnprocessable()->assertJsonValidationErrors('attendance_time');
+    expect($code->fresh())->use_count->toBe(0)->last_used_at->toBeNull();
     $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', 'attendance_time' => '08:20', ...$location])
         ->assertCreated()->assertJsonPath('data.effective_at', now()->setTime(8, 20)->toIso8601String());
 
@@ -160,4 +163,55 @@ test('only HR can download a Field Officer DTR, including in consolidated report
     $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'xlsx']))->assertOk();
     $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print']))->assertOk();
     $this->actingAs($opd->user)->get(route('attendance.download-daily-time-record'))->assertOk();
+});
+
+test('OPD must file a missing time-out before starting today but yesterday stays uncredited until HR approves', function () {
+    $this->travelTo(today()->setTime(9, 0));
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::Opd]);
+    $day = today()->subDay()->toImmutable();
+    $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create([
+        'recorded_at' => $day->setTime(8, 0), 'effective_at' => $day->setTime(8, 0),
+    ]);
+    $punches = fn () => app(DailyTimeRecord::class)->rows($employee, $day, $day)[0]['punches'];
+    $code = scanWorkplaceCode($this, $employee);
+    $punch = fn () => $this->postJson(route('attendance.store'), ['type' => 'time_in', 'photo' => fakeSelfie(320, 320), ...insideLocation($employee->defaultWorkplace)]);
+    $punch()->assertJsonValidationErrors('type');
+    expect($code->fresh()->use_count)->toBe(0);
+    $payload = ['type' => 'missing_time_out', 'attendance_record_id' => $arrival->id, 'proposed_time' => $day->setTime(17, 0)->toDateTimeString(), 'reason' => 'Missed time-out'];
+    $this->post(route('corrections.store'), $payload)->assertRedirectToRoute('dashboard');
+    $this->post(route('corrections.store'), $payload)->assertSessionHasErrors('attendance_record_id');
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('awaitingTimeOut', true)->where('isOpd', true));
+    $punch()->assertCreated();
+    expect($punches())->toBe(['', '', '', '']);
+    $this->actingAs(User::factory()->humanResources()->create())->post(route('admin.corrections.review', $employee->correctionRequests()->sole()), ['decision' => 'approve'])->assertSessionHasNoErrors();
+    expect($punches())->toBe(['8:00 AM', '', '', '5:00 PM'])
+        ->and($employee->openTimeIn()->effective_at->isToday())->toBeTrue();
+});
+
+test('a completed Field Officer day blocks both new access requests and pending approvals', function () {
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::FieldOfficer]);
+    $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create(['effective_at' => today()->setTime(8, 0)]);
+    AttendanceRecord::factory()->timeOutFor($arrival)->create(['effective_at' => today()->setTime(17, 0)]);
+    $this->actingAs($employee->user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('canRequestCode', false));
+    $this->post(route('attendance.request-access-code'), ['reason' => 'No camera'])->assertSessionHasErrors('reason');
+    $ticket = AccessCodeRequest::factory()->for($employee)->create();
+    $this->actingAs(User::factory()->humanResources()->create())->post(route('admin.access-codes.review', $ticket), ['decision' => 'approve'])->assertSessionHasErrors('decision');
+    expect($ticket->fresh()->access_code_id)->toBeNull();
+});
+
+test('a Field Officer can submit an evening correction for endorsement and HR approval', function () {
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::FieldOfficer]);
+    $day = today()->subDay()->toDateString();
+    $this->actingAs($employee->user)->get(route('corrections.index'))->assertInertia(fn (Assert $page) => $page->where('isFieldOfficer', true));
+    $this->post(route('corrections.store'), ['type' => 'missing_time_in', 'proposed_time' => $day.' 20:00', 'proposed_end_time' => $day.' 21:00', 'reason' => 'Evening field duty'])->assertSessionHasNoErrors();
+    $correction = $employee->correctionRequests()->sole();
+    $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $employee->default_workplace_id]);
+    foreach ([$head, User::factory()->humanResources()->create()] as $reviewer) {
+        $this->actingAs($reviewer)->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])->assertRedirect();
+    }
+    expect($employee->attendanceRecords()->orderBy('effective_at')->get()->map(fn (AttendanceRecord $record): string => $record->effective_at->format('H:i'))->all())->toBe(['20:00', '21:00']);
+    $this->actingAs($employee->user)->post(route('corrections.store'), ['type' => 'incorrect_attendance', 'attendance_record_id' => $employee->attendanceRecords()->oldest('effective_at')->first()->id, 'proposed_time' => $day.' 22:00', 'reason' => 'Time adjustment'])->assertSessionHasErrors('proposed_time');
 });

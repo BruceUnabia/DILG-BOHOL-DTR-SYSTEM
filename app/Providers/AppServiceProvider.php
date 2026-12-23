@@ -37,7 +37,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('monitor-attendance', fn (User $user): bool => $user->is_active
             && in_array($user->role, [UserRole::HumanResources, UserRole::ProvincialDirector], true));
         Gate::define('office-operations', fn (User $user): bool => $user->is_active
-            && ($user->isHumanResources() || ($user->isOfficeAdmin() && $user->workplace_id !== null)));
+            && ($user->isHumanResources() || ($user->endorsesAttendanceRequests() && $user->workplace_id !== null)));
         Gate::define('review-attendance-requests', fn (User $user): bool => $user->is_active
             && ($user->isHumanResources() || ($user->endorsesAttendanceRequests() && $user->workplace_id !== null)));
         Gate::define('view-office-records', fn (User $user): bool => $user->can('admin') && ! $user->isClusterHead());

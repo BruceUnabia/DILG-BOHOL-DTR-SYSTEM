@@ -22,6 +22,7 @@ final class AccessCodeMonitoring
 
         $tickets = DB::table('access_code_requests as r')
             ->join('employees as e', 'e.id', '=', 'r.employee_id')
+            ->leftJoin('workplaces as office', 'office.id', '=', 'e.default_workplace_id')
             ->join('workplaces as w', 'w.id', '=', 'r.workplace_id')
             ->leftJoin('users as reviewer', 'reviewer.id', '=', 'r.reviewed_by')
             ->leftJoin('access_codes as c', 'c.id', '=', 'r.access_code_id')
@@ -42,7 +43,7 @@ final class AccessCodeMonitoring
                 });
             })
             ->select(['r.id', 'r.employee_id', 'r.user_id', 'r.workplace_id', 'r.created_at', 'r.reviewed_at',
-                'e.full_name', 'e.employee_code', 'w.name as workplace', 'reviewer.name as reviewer'])
+                'e.full_name', 'e.employee_code', 'office.name as assigned_office', 'w.name as workplace', 'reviewer.name as reviewer'])
             ->selectSub($punch, 'punch_id')
             ->selectRaw("CASE WHEN r.status <> 'approved' THEN r.status
                 WHEN c.id IS NULL OR c.revoked_at IS NOT NULL THEN 'revoked'
@@ -91,7 +92,7 @@ final class AccessCodeMonitoring
                 ->with(['employee:id,user_id', 'employee.user:id,profile_picture_path'])
                 ->orderBy($sort, $direction)->orderByDesc('id')->paginate(20)->withQueryString()
                 ->through(fn (AccessCodeRequest $ticket) => [
-                    ...$ticket->only(['id', 'employee_id', 'employee_code', 'full_name', 'workplace', 'reviewer', 'code_status', 'punch_id']),
+                    ...$ticket->only(['id', 'employee_id', 'employee_code', 'full_name', 'assigned_office', 'workplace', 'reviewer', 'code_status', 'punch_id']),
                     'created_at' => $ticket->created_at->toIso8601String(),
                     'avatar' => $ticket->requesterAvatar(),
                 ]);
@@ -99,7 +100,7 @@ final class AccessCodeMonitoring
             return $rows->toArray();
         }
 
-        $keys = $tab === 'employees' ? ['employee_id', 'employee_code', 'full_name'] : ['workplace_id', 'workplace'];
+        $keys = $tab === 'employees' ? ['employee_id', 'employee_code', 'full_name', 'assigned_office'] : ['workplace_id', 'workplace'];
 
         return $this->counts($query->select($keys))->groupBy(...$keys)
             ->orderBy($sort, $direction)->orderBy($keys[0])->paginate(20)->withQueryString()->toArray();

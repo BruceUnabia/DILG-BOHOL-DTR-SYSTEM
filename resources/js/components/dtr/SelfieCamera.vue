@@ -119,7 +119,7 @@ defineExpose({ retake });
             <video
                 v-show="!previewUrl"
                 ref="video"
-                class="size-full -scale-x-100 object-cover"
+                class="size-full object-cover"
                 playsinline
                 muted
             />

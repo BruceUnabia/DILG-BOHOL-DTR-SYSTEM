@@ -54,6 +54,7 @@ class CorrectionRequestResource extends JsonResource
                 'id' => $this->employee->id,
                 'employee_code' => $this->employee->employee_code,
                 'full_name' => $this->employee->full_name,
+                'assigned_office' => $this->when($this->employee->relationLoaded('defaultWorkplace'), fn () => $this->employee->defaultWorkplace?->name),
             ]),
         ];
     }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import { reactive } from 'vue';
+import AuditEntry from '@/components/dtr/AuditEntry.vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,10 +26,11 @@ const props = defineProps<{
     } | null;
     actors: { id: number; name: string }[];
     workplaces: { id: number; name: string }[];
-    actions: string[];
+    actions: Record<string, string>;
     logs: Paginated<{
         id: number;
         action: string;
+        message: string;
         user: string | null;
         subject: string | null;
         old_values: Record<string, unknown> | null;
@@ -56,7 +58,7 @@ const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
         <div>
             <h1 class="text-xl font-semibold tracking-tight">Audit log</h1>
             <p class="text-sm text-muted-foreground">
-                Administrative changes with before and after values.
+                Select an activity to review its recorded details.
             </p>
         </div>
 
@@ -124,11 +126,11 @@ const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
                 >
                     <option value="">All actions</option>
                     <option
-                        v-for="action in actions"
+                        v-for="(label, action) in actions"
                         :key="action"
                         :value="action"
                     >
-                        {{ action }}
+                        {{ label }}
                     </option>
                 </select>
             </label>
@@ -145,61 +147,43 @@ const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
             <FilterFeedback :busy="busy" :error="error" />
         </div>
 
-        <div class="overflow-x-auto rounded-xl border bg-card">
-            <table class="w-full text-sm">
+        <div class="overflow-hidden rounded-xl border bg-card">
+            <table class="w-full text-left text-sm max-lg:block lg:table-fixed">
                 <thead
-                    class="bg-muted/50 text-left text-xs text-muted-foreground"
+                    class="bg-muted/50 text-xs text-muted-foreground max-lg:sr-only"
                 >
-                    <tr>
-                        <th class="px-3 py-2 font-medium">Time</th>
-                        <th class="px-3 py-2 font-medium">Action</th>
-                        <th class="px-3 py-2 font-medium">By</th>
-                        <th class="px-3 py-2 font-medium">Subject</th>
-                        <th class="px-3 py-2 font-medium">Before</th>
-                        <th class="px-3 py-2 font-medium">After</th>
+                    <tr class="[&>th]:px-4 [&>th]:py-3 [&>th]:font-medium">
+                        <th scope="col" class="w-52">Time</th>
+                        <th scope="col" class="w-[20%]">Performed by</th>
+                        <th scope="col">Activity</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y">
-                    <tr v-if="logs.data.length === 0">
+                <tbody class="divide-y max-lg:block">
+                    <tr v-if="!logs.data.length" class="max-lg:block">
                         <td
-                            colspan="6"
-                            class="px-3 py-8 text-center text-muted-foreground"
+                            colspan="3"
+                            class="p-8 text-center text-muted-foreground max-lg:block"
                         >
-                            Nothing logged yet.
+                            No matching activity.
                         </td>
                     </tr>
                     <tr
                         v-for="log in logs.data"
                         :key="log.id"
-                        class="align-top"
+                        class="align-top hover:bg-muted/20 max-lg:grid max-lg:gap-1 max-lg:p-4 lg:[&>td]:px-4"
                     >
-                        <td class="px-3 py-2 whitespace-nowrap">
-                            {{ formatDateTime(log.created_at) }}
-                        </td>
-                        <td class="px-3 py-2 font-mono text-xs">
-                            {{ log.action }}
-                        </td>
-                        <td class="px-3 py-2">{{ log.user ?? 'system' }}</td>
-                        <td class="px-3 py-2 text-xs">
-                            {{ log.subject ?? '—' }}
-                        </td>
                         <td
-                            class="max-w-72 px-3 py-2 font-mono text-[11px] break-all text-muted-foreground"
+                            class="text-xs text-muted-foreground tabular-nums lg:py-4"
                         >
-                            {{
-                                log.old_values
-                                    ? JSON.stringify(log.old_values)
-                                    : ''
-                            }}
+                            <time :datetime="log.created_at">{{
+                                formatDateTime(log.created_at)
+                            }}</time>
                         </td>
-                        <td
-                            class="max-w-72 px-3 py-2 font-mono text-[11px] break-all"
-                        >
-                            {{
-                                log.new_values
-                                    ? JSON.stringify(log.new_values)
-                                    : ''
-                            }}
+                        <td class="font-medium wrap-anywhere lg:py-4">
+                            {{ log.user ?? 'System' }}
+                        </td>
+                        <td class="min-w-0 lg:py-1.5">
+                            <AuditEntry :log="log" />
                         </td>
                     </tr>
                 </tbody>

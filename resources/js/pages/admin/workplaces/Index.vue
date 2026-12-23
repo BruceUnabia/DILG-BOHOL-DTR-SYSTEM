@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3';
-import { Eye, Pencil, Plus } from '@lucide/vue';
+import { Eye, Plus } from '@lucide/vue';
 import GeofenceMap from '@/components/dtr/GeofenceMap.vue';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
-import { create, edit, index, show } from '@/routes/admin/workplaces';
+import { create, index, show } from '@/routes/admin/workplaces';
 import type { Workplace } from '@/types/dtr';
 
 defineOptions({
@@ -43,13 +43,13 @@ const auth = usePage().props.auth;
         <GeofenceMap
             v-if="auth.isHumanResources && workplaces.length"
             :workplaces="workplaces"
-            height-class="h-72"
+            height-class="h-[420px] md:h-[440px]"
         />
 
         <div class="overflow-x-auto rounded-xl border bg-card">
-            <table class="w-full text-sm">
+            <table class="block w-full text-sm md:table">
                 <thead
-                    class="bg-muted/50 text-left text-xs text-muted-foreground"
+                    class="hidden bg-muted/50 text-left text-xs text-muted-foreground md:table-header-group"
                 >
                     <tr>
                         <th class="px-3 py-2 font-medium">Name</th>
@@ -63,12 +63,10 @@ const auth = usePage().props.auth;
                             </th>
                         </template>
                         <th class="px-3 py-2 font-medium">Status</th>
-                        <th class="px-3 py-2 text-right font-medium">
-                            Actions
-                        </th>
+                        <th class="px-3 py-2 text-right font-medium">Action</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y">
+                <tbody class="block divide-y md:table-row-group">
                     <tr v-if="workplaces.length === 0">
                         <td
                             :colspan="auth.isHumanResources ? 6 : 3"
@@ -80,9 +78,9 @@ const auth = usePage().props.auth;
                     <tr
                         v-for="workplace in workplaces"
                         :key="workplace.id"
-                        class="hover:bg-muted/30"
+                        class="grid grid-cols-2 items-center p-2 hover:bg-muted/30 md:table-row"
                     >
-                        <td class="px-3 py-2">
+                        <td class="col-span-2 px-3 py-2 wrap-anywhere">
                             <div class="font-medium">{{ workplace.name }}</div>
                             <div
                                 v-if="workplace.address"
@@ -92,15 +90,19 @@ const auth = usePage().props.auth;
                             </div>
                         </td>
                         <template v-if="auth.isHumanResources">
-                            <td class="px-3 py-2 font-mono text-xs">
+                            <td
+                                class="hidden px-3 py-2 font-mono text-xs md:table-cell"
+                            >
                                 {{ workplace.latitude }},
                                 {{ workplace.longitude }}
                             </td>
-                            <td class="px-3 py-2 text-right tabular-nums">
+                            <td class="px-3 py-2 tabular-nums md:text-right">
                                 {{ workplace.geofence_radius_meters }} m
+                                <span class="md:hidden">radius</span>
                             </td>
                             <td class="px-3 py-2 text-right tabular-nums">
                                 {{ workplace.attendance_records_count }}
+                                <span class="md:hidden">records</span>
                             </td>
                         </template>
                         <td class="px-3 py-2">
@@ -120,17 +122,6 @@ const auth = usePage().props.auth;
                                     <Eye /> View
                                 </Link>
                             </Button>
-                            <Button
-                                v-if="auth.isHumanResources"
-                                variant="ghost"
-                                size="sm"
-                                as-child
-                                ><Link
-                                    :href="edit(workplace.id)"
-                                    :aria-label="'Edit ' + workplace.name"
-                                    ><Pencil /> Edit</Link
-                                ></Button
-                            >
                         </td>
                     </tr>
                 </tbody>

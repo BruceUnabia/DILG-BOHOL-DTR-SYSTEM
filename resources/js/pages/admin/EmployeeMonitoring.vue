@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from '@lucide/vue';
 import { reactive, ref } from 'vue';
@@ -193,7 +194,9 @@ function sortLink(key: MonitoringFilters['sort']) {
                 role="region"
                 aria-label="Sortable employee activity"
             >
-                <table class="w-full min-w-[780px] text-sm tabular-nums">
+                <table
+                    class="w-full min-w-[780px] table-fixed text-sm tabular-nums"
+                >
                     <thead class="border-b bg-muted text-xs">
                         <tr>
                             <th
@@ -265,22 +268,17 @@ function sortLink(key: MonitoringFilters['sort']) {
                                         class="hidden size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary lg:grid"
                                         >{{ getInitials(person.name) }}</span
                                     >
-                                    <span class="min-w-0 wrap-anywhere"
-                                        ><strong class="block font-semibold">{{
-                                            person.name
-                                        }}</strong>
-                                        <span
+                                    <span class="min-w-0"
+                                        ><EmployeeIdentity
+                                            :name="person.name"
+                                            :office="person.workplace"
+                                        /><span
+                                            v-if="!person.active"
                                             class="text-xs text-muted-foreground"
-                                            >{{ person.code }} ·
-                                            {{ person.workplace ?? 'Unassigned'
-                                            }}{{
-                                                person.active
-                                                    ? ''
-                                                    : ' · Inactive'
-                                            }}</span
-                                        >
-                                    </span>
-                                </Link>
+                                            >Inactive</span
+                                        ></span
+                                    ></Link
+                                >
                             </th>
                             <td
                                 v-for="metric in metrics"

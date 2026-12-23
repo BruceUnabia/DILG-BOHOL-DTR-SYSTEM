@@ -63,6 +63,8 @@ type Props = {
     pendingRequests: { corrections: number; outsideWork: number };
     scannedCode: string | null;
     canRequestCode: boolean;
+    isOpd: boolean;
+    awaitingTimeOut: boolean;
     accessRequest: {
         id: number;
         status:
@@ -89,9 +91,19 @@ const shifts = [
     { key: 'afternoon', label: 'Afternoon' },
 ] as const;
 
-type Step = 'scan' | 'confirm' | 'photo' | 'submitting' | 'done' | 'error';
+type Step =
+    | 'scan'
+    | 'validating'
+    | 'confirm'
+    | 'photo'
+    | 'submitting'
+    | 'done'
+    | 'error';
 
 const dialogOpen = ref(false);
+const qrScanner = ref<InstanceType<typeof QrScanner> | null>(null);
+let flowVersion = 0;
+let switching = false;
 const requestOpen = ref(false);
 const requestStatus = {
     pending: 'Waiting for approval',
@@ -124,7 +136,8 @@ const workplaceName = ref<string | null>(null);
 const manualCode = ref('');
 const flowError = ref<string | null>(null);
 const recorded = ref<AttendanceSummary | null>(null);
-const manualTime = ref<string | null>(null);
+type PunchTime = { hour: string; minute: string; period: string };
+const manualTime = ref<PunchTime | null>(null);
 
 const accessHttp = useHttp<
     { code: string; scanned: boolean },
@@ -176,12 +189,33 @@ const clockFormat = new Intl.DateTimeFormat('en-US', {
 const liveTime = computed(() =>
     clockFormat.format(currentTime.value).replace(/\s+/g, ' '),
 );
-const attendanceTime = computed({
-    get: () => manualTime.value ?? liveTime.value,
-    set: (value: string) => {
-        manualTime.value = value;
+const timeFields = [
+    {
+        key: 'hour',
+        label: 'Hour',
+        options: Array.from({ length: 12 }, (_, i) => String(i + 1)),
     },
+    {
+        key: 'minute',
+        label: 'Minute',
+        options: Array.from({ length: 60 }, (_, i) =>
+            String(i).padStart(2, '0'),
+        ),
+    },
+    { key: 'period', label: 'AM or PM', options: ['AM', 'PM'] },
+] as const;
+const attendanceTime = computed<PunchTime>(() => {
+    if (manualTime.value) return manualTime.value;
+    const [hour, minute, period] = liveTime.value.split(/[: ]/);
+    return { hour, minute, period };
 });
+
+function changeTime(field: keyof PunchTime, event: Event): void {
+    manualTime.value = {
+        ...attendanceTime.value,
+        [field]: (event.target as HTMLSelectElement).value,
+    };
+}
 const missedTimeIn = computed(() =>
     props.openTimeIn &&
     props.openTimeIn.effective_at.slice(0, 10) < todayDate(currentTime.value)
@@ -195,6 +229,15 @@ const fieldOfficerToday = computed(() =>
     props.fieldOfficerAttendance?.date === todayDate(currentTime.value)
         ? props.fieldOfficerAttendance
         : null,
+);
+const needsCorrection = computed(
+    () => !!missedTimeIn.value && props.isOpd && !props.awaitingTimeOut,
+);
+const wrongPeriod = computed(
+    () =>
+        props.canSetAttendanceTime &&
+        attendanceTime.value.period ===
+            (actionType.value === 'time_in' ? 'PM' : 'AM'),
 );
 const fieldOfficerFinished = computed(() => !!fieldOfficerToday.value?.timeOut);
 const hasTimedOutToday = computed(() =>
@@ -253,23 +296,50 @@ function useApprovedCode(): void {
 }
 
 async function redeem(code: string, scanned = false): Promise<void> {
-    if (!code.trim() || accessHttp.processing) {
+    if (
+        !dialogOpen.value ||
+        switching ||
+        !code.trim() ||
+        accessHttp.processing
+    ) {
         return;
     }
 
+    const version = flowVersion;
+    if (qrScanner.value) {
+        switching = true;
+        await qrScanner.value.shutdown();
+        switching = false;
+        if (version !== flowVersion || !dialogOpen.value) return;
+    }
+    step.value = 'validating';
     accessHttp.code = code.trim();
     accessHttp.scanned = scanned;
 
     try {
         const response = await accessHttp.post(access.url());
 
+        if (
+            version !== flowVersion ||
+            !dialogOpen.value ||
+            step.value !== 'validating'
+        )
+            return;
         if (!response) {
+            step.value = 'scan';
             return;
         }
 
         workplaceName.value = response.workplace.name;
         step.value = 'confirm';
     } catch (exception) {
+        if (
+            version !== flowVersion ||
+            !dialogOpen.value ||
+            step.value !== 'validating'
+        )
+            return;
+        step.value = 'scan';
         accessHttp.setError('code', requestErrorMessage(exception));
     }
 }
@@ -278,17 +348,10 @@ function confirmAttendance(): void {
     flowError.value = null;
     attendanceHttp.attendance_time = null;
     if (props.canSetAttendanceTime && manualTime.value !== null) {
-        const match = /^(0?[1-9]|1[0-2]):([0-5][0-9]) (AM|PM)$/i.exec(
-            manualTime.value.trim(),
-        );
-        if (!match) {
-            flowError.value = 'Enter a time like 8:30 AM.';
-            return;
-        }
-        const hour =
-            (Number(match[1]) % 12) +
-            (match[3].toUpperCase() === 'PM' ? 12 : 0);
-        attendanceHttp.attendance_time = `${String(hour).padStart(2, '0')}:${match[2]}`;
+        const { hour, minute, period } = manualTime.value;
+        const hour24 = (Number(hour) % 12) + (period === 'PM' ? 12 : 0);
+        attendanceHttp.attendance_time =
+            String(hour24).padStart(2, '0') + ':' + minute;
     }
 
     step.value = 'photo';
@@ -348,7 +411,9 @@ async function recordAttendance(photo: File): Promise<void> {
     }
 }
 
-function closeFlow(): void {
+async function closeFlow(): Promise<void> {
+    flowVersion++;
+    if (qrScanner.value) await qrScanner.value.shutdown();
     dialogOpen.value = false;
 }
 
@@ -358,6 +423,8 @@ watch(dialogOpen, (open) => {
         router.reload({
             only: [
                 'openTimeIn',
+                'awaitingTimeOut',
+                'canRequestCode',
                 'todayAttendance',
                 'fieldOfficerAttendance',
                 'recent',
@@ -371,6 +438,7 @@ watch(dialogOpen, (open) => {
 onMounted(() => {
     if (
         props.scannedCode &&
+        !needsCorrection.value &&
         !fieldOfficerFinished.value &&
         !waitingForAfternoon.value
     ) {
@@ -393,11 +461,13 @@ onMounted(() => {
                         class="my-1 text-2xl leading-tight font-bold sm:text-3xl"
                     >
                         {{
-                            isTimedIn
-                                ? 'On duty'
-                                : hasTimedOutToday
-                                  ? 'Timed out'
-                                  : 'Off duty'
+                            needsCorrection
+                                ? 'Missing time-out'
+                                : isTimedIn
+                                  ? 'On duty'
+                                  : hasTimedOutToday
+                                    ? 'Timed out'
+                                    : 'Off duty'
                         }}
                     </h1>
                     <p class="text-sm wrap-anywhere">
@@ -484,8 +554,15 @@ onMounted(() => {
                     Missing time-out for
                     {{ formatShortDate(missedTimeIn.effective_at) }}. This shift
                     will count toward your DTR after HR approval.
+                    <span v-if="awaitingTimeOut"
+                        >Your correction is under review.</span
+                    >
+                    <span v-else-if="needsCorrection"
+                        >Submit a correction to time in today.</span
+                    >
                 </p>
                 <Button
+                    v-if="!awaitingTimeOut"
                     as-child
                     class="h-12 w-full rounded-lg text-base font-semibold"
                 >
@@ -498,7 +575,8 @@ onMounted(() => {
                                 },
                             })
                         "
-                        >Correction <ArrowRight aria-hidden="true"
+                        >Request missing time-out
+                        <ArrowRight aria-hidden="true"
                     /></Link>
                 </Button>
             </div>
@@ -517,7 +595,7 @@ onMounted(() => {
                 Time Out is available at 12:00 PM.
             </p>
             <Button
-                v-else
+                v-else-if="!needsCorrection"
                 :variant="missedTimeIn ? 'outline' : 'default'"
                 class="h-12 w-full rounded-lg text-base font-semibold"
                 @click="openFlow(isTimedIn ? 'time_out' : 'time_in')"
@@ -526,6 +604,7 @@ onMounted(() => {
                 <ArrowRight aria-hidden="true" />
             </Button>
             <section
+                v-if="!fieldOfficerFinished && !needsCorrection"
                 class="grid gap-2 rounded-xl border bg-card p-3 text-sm"
                 aria-label="One-time access code"
             >
@@ -703,7 +782,14 @@ onMounted(() => {
             </ul>
         </section>
         <!-- Attendance flow -->
-        <Dialog v-model:open="dialogOpen">
+        <Dialog
+            :open="dialogOpen"
+            @update:open="
+                (open) => {
+                    if (!open) closeFlow();
+                }
+            "
+        >
             <DialogContent
                 class="max-h-[92svh] overflow-y-auto sm:max-w-md"
                 :show-close-button="step !== 'submitting'"
@@ -733,16 +819,17 @@ onMounted(() => {
                 </DialogHeader>
 
                 <!-- 1. Scan -->
-                <div v-if="step === 'scan'" class="space-y-4">
+                <p v-if="step === 'validating'" role="status">
+                    Checking your code...
+                </p>
+                <div
+                    v-else-if="dialogOpen && step === 'scan'"
+                    class="space-y-4"
+                >
                     <QrScanner
-                        v-if="!accessHttp.processing"
+                        ref="qrScanner"
                         @decoded="(code) => redeem(code, true)"
                     />
-                    <div v-else class="grid h-40 place-items-center">
-                        <Loader2
-                            class="size-8 animate-spin text-muted-foreground"
-                        />
-                    </div>
 
                     <form
                         class="space-y-2"
@@ -811,7 +898,7 @@ onMounted(() => {
                 >
                     <div v-if="canSetAttendanceTime" class="space-y-2">
                         <div class="flex items-center justify-between gap-2">
-                            <Label for="attendance-time">{{
+                            <Label for="attendance-hour">{{
                                 actionLabel
                             }}</Label>
                             <Button
@@ -824,13 +911,25 @@ onMounted(() => {
                                 Use current time
                             </Button>
                         </div>
-                        <Input
-                            id="attendance-time"
-                            v-model="attendanceTime"
-                            placeholder="8:30 AM"
-                            autocomplete="off"
-                            required
-                        />
+                        <div class="grid grid-cols-3 gap-2">
+                            <select
+                                v-for="field in timeFields"
+                                :id="'attendance-' + field.key"
+                                :key="field.key"
+                                :aria-label="field.label"
+                                :value="attendanceTime[field.key]"
+                                class="h-11 min-w-0 rounded-md border border-input bg-background px-2 text-base tabular-nums shadow-xs focus-visible:ring-2 focus-visible:ring-ring"
+                                @change="changeTime(field.key, $event)"
+                            >
+                                <option
+                                    v-for="option in field.options"
+                                    :key="option"
+                                    :value="option"
+                                >
+                                    {{ option }}
+                                </option>
+                            </select>
+                        </div>
                     </div>
                     <p v-else class="text-2xl font-semibold tabular-nums">
                         {{ liveTime }}
@@ -839,13 +938,32 @@ onMounted(() => {
                         Your location is saved with this attendance entry.
                     </p>
                     <p
+                        v-if="wrongPeriod"
+                        role="alert"
+                        class="text-sm text-amber-800 dark:text-amber-300"
+                    >
+                        You selected {{ attendanceTime.hour }}:{{
+                            attendanceTime.minute
+                        }}
+                        {{ attendanceTime.period }}.
+                        {{
+                            actionType === 'time_in'
+                                ? 'Select AM for a morning time-in.'
+                                : 'Select PM for an afternoon time-out.'
+                        }}
+                    </p>
+                    <p
                         v-if="flowError"
                         role="alert"
                         class="text-sm text-destructive"
                     >
                         {{ flowError }}
                     </p>
-                    <Button type="submit" class="h-12 w-full text-base">
+                    <Button
+                        type="submit"
+                        :disabled="wrongPeriod"
+                        class="h-12 w-full text-base"
+                    >
                         Continue to photo
                     </Button>
                 </form>

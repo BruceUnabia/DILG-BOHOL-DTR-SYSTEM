@@ -2,6 +2,15 @@
 
 | Session date | Summary |
 | --- | --- |
+| 2026-12-23 | OPD employees can time in after filing a missing time-out for a previous day. That shift counts toward the DTR only after HR approval. |
+| 2026-12-23 | Blocked duplicate and overlapping corrections at submission and rechecked attendance before HR approval. Added a filter for possible duplicate punches. |
+| 2026-12-23 | Added AM/PM controls and correction warnings for Field Officers. Blocked new access code requests and approvals once their attendance is complete for the day. |
+| 2026-12-23 | Blocked inactive accounts from signing in and ended their existing and remembered sessions. |
+| 2026-12-23 | Kept one-time codes available until attendance is saved, removed duplicate usage entries from code checks, and gave Cluster Heads QR access for their assigned workplace. |
+| 2026-12-23 | Fixed camera interruptions when closing the QR scanner or switching to an approved code and removed mirroring from the selfie preview. |
+| 2026-12-23 | Updated the HR dashboard and request tables, showed assigned offices under employee names, and kept columns aligned when switching between All and Flagged. |
+| 2026-12-23 | Simplified attendance and access code filters. Attendance now defaults to the work date, with an option to filter by the date recorded. |
+| 2026-12-23 | Added plain-language audit messages with original values available for review and combined workplace details, geofence settings, and editing on one page. |
 | 2026-12-21 | Moved Download and Print into each employee’s DTR and added direct A4 printing for Form 48. |
 | 2026-12-21 | Made filters automatic across modules and simplified Access Code Monitoring for HR and PD on desktop and mobile. |
 | 2026-12-21 | Updated HR Form 48 exports to print two copies on one portrait A4 page and verified the November sample in Excel. |

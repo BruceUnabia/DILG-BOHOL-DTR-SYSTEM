@@ -14,6 +14,18 @@ export type RequestStatus =
     | 'approved'
     | 'rejected';
 
+export type DashboardStats = {
+    totalEmployees: number;
+    todayTimeIns: number;
+    todayTimeOuts: number;
+    currentlyClockedIn: number;
+    outsideToday: number;
+    unverifiedToday: number;
+    pendingCorrections: number;
+    pendingAccessCodes: number | null;
+    pendingOutsideWork: number;
+};
+
 export type AttendanceSummary = {
     id: number;
     transaction_number: string;
@@ -25,7 +37,12 @@ export type AttendanceSummary = {
     is_adjusted: boolean;
     voided_at: string | null;
     workplace?: { id: number; name: string };
-    employee?: { id: number; employee_code: string; full_name: string };
+    employee?: {
+        id: number;
+        employee_code: string;
+        full_name: string;
+        assigned_office?: string | null;
+    };
     has_time_out?: boolean;
     missing_time_out?: boolean;
     latest_correction_status?: RequestStatus | null;
@@ -65,7 +82,12 @@ export type CorrectionRequest = {
     created_at: string | null;
     attendance_record?: (AttendanceSummary & Partial<AttendanceRecord>) | null;
     resulting_attendance_record_id: number | null;
-    employee?: { id: number; employee_code: string; full_name: string };
+    employee?: {
+        id: number;
+        employee_code: string;
+        full_name: string;
+        assigned_office?: string | null;
+    };
     reviewer?: string | null;
 };
 

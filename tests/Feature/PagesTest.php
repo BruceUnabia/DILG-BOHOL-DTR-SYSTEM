@@ -18,6 +18,28 @@ test('administrators are sent from /dashboard to the admin dashboard', function 
         ->assertRedirect(route('admin.dashboard'));
 });
 
+test('the HR briefing uses the server date for daily flags and keeps older activity visible', function () {
+    $this->travelTo(now()->setTime(0, 5));
+    $employee = employeeAt();
+    $records = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace);
+    $records->create(['recorded_at' => now()->subMinutes(10), 'geofence_status' => GeofenceStatus::Outside]);
+    $latest = $records->create(['geofence_status' => GeofenceStatus::Unverified]);
+    $newOffice = Workplace::factory()->create();
+    $employee->update(['default_workplace_id' => $newOffice->id]);
+
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('serverTime', now()->toIso8601String())
+            ->where('stats.outsideToday', 0)
+            ->where('stats.unverifiedToday', 1)
+            ->has('recentRecords.data', 2)
+            ->where('recentRecords.data.0.id', $latest->id)
+            ->where('recentRecords.data.0.employee.assigned_office', $newOffice->name)
+            ->where('recentRecords.data.0.workplace.name', $latest->workplace->name)
+            ->where('recentRecords.data.0.employee.full_name', $employee->full_name));
+});
+
 test('HR creates office admins and provincial directors with their respective access', function () {
     $office = Workplace::factory()->create();
     $employee = employeeAt($office);

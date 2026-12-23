@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AttendanceType;
 use App\Enums\RequestStatus;
 use App\Enums\UserRole;
 use Carbon\CarbonInterface;
@@ -113,6 +114,12 @@ class Employee extends Model
     public function correctionRequests(): HasMany
     {
         return $this->hasMany(CorrectionRequest::class);
+    }
+
+    public function completedFieldOfficerDay(): bool
+    {
+        return $this->attendanceRole() === UserRole::FieldOfficer
+            && $this->attendanceOn(today())->where('type', AttendanceType::TimeOut)->exists();
     }
 
     public function attendanceRole(): UserRole

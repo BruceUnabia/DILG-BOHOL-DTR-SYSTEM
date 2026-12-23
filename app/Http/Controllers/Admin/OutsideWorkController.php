@@ -30,7 +30,7 @@ class OutsideWorkController extends Controller
 
         return Inertia::render('admin/OutsideWork', [
             'records' => OutsideWorkRecord::query()
-                ->with(['employee:id,user_id,employee_code,full_name', 'employee.user:id,role', 'reviewer:id,name', 'endorser:id,name'])
+                ->with(['employee:id,user_id,full_name,default_workplace_id', 'employee.defaultWorkplace:id,name', 'employee.user:id,role', 'reviewer:id,name', 'endorser:id,name'])
                 ->when($user->can('review-attendance-requests'), fn (Builder $query) => $query->with('attachments:id,outside_work_record_id,name,size'))
                 ->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user))
                 ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
@@ -40,7 +40,8 @@ class OutsideWorkController extends Controller
                 ->withQueryString()
                 ->through(fn (OutsideWorkRecord $record) => [
                     'id' => $record->id,
-                    'employee' => $record->employee->employee_code.' - '.$record->employee->full_name,
+                    'employee' => $record->employee->full_name,
+                    'assigned_office' => $record->employee->defaultWorkplace?->name,
                     'activity_name' => $record->activity_name,
                     'reason' => $record->reason,
                     'work_date' => $record->work_date->toDateString(),

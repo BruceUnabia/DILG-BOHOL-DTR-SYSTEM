@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { reactive, ref, watch } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
@@ -17,6 +18,7 @@ defineOptions({
 type OutsideWorkRow = {
     id: number;
     employee: string;
+    assigned_office: string | null;
     activity_name: string;
     reason: string;
     work_date: string;
@@ -97,7 +99,7 @@ const auth = usePage().props.auth;
             tabindex="0"
         >
             <table
-                class="w-full text-left text-sm max-lg:block lg:min-w-[46rem]"
+                class="w-full text-left text-sm max-lg:block lg:min-w-[46rem] lg:table-fixed"
             >
                 <caption class="sr-only">
                     Official Business submissions and review details
@@ -116,7 +118,7 @@ const auth = usePage().props.auth;
                             ]"
                             :key="heading"
                             scope="col"
-                            class="px-4 py-3 font-semibold"
+                            class="px-4 py-3 font-semibold last:w-24"
                         >
                             {{ heading }}
                         </th>
@@ -156,7 +158,10 @@ const auth = usePage().props.auth;
                                 >
                             </th>
                             <td class="px-4 py-3 wrap-anywhere">
-                                {{ record.employee }}
+                                <EmployeeIdentity
+                                    :name="record.employee"
+                                    :office="record.assigned_office"
+                                />
                             </td>
                             <td
                                 class="px-4 py-3 max-lg:col-start-1 max-lg:row-start-3 max-lg:text-muted-foreground"

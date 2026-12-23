@@ -12,6 +12,7 @@ import type { AttendanceSummary, CorrectionRequest } from '@/types/dtr';
 
 const props = defineProps<{
     requests: { data: CorrectionRequest[] };
+    isFieldOfficer: boolean;
     records: { data: AttendanceSummary[] };
     selectedRecordId: number | null;
     prefillMissingTimeOut: boolean;
@@ -51,6 +52,44 @@ const type = ref(
 );
 const recordId = ref(selectedRecord ? String(selectedRecord.id) : '');
 
+const proposed = ref('');
+const proposedEnd = ref('');
+const periodWarning = computed(() => {
+    if (!props.isFieldOfficer || type.value === 'duplicate_attendance')
+        return '';
+    const punch =
+        type.value === 'incorrect_attendance'
+            ? props.records.data.find(
+                  (record) => String(record.id) === recordId.value,
+              )?.type
+            : type.value === 'missing_time_in'
+              ? 'time_in'
+              : 'time_out';
+    function warning(time: string, arrival: boolean): string {
+        if (!time) return '';
+        const hour = Number(time.slice(11, 13));
+        if (hour >= 12 !== arrival) return '';
+        const clock = (hour % 12 || 12) + time.slice(13, 16);
+        return arrival
+            ? 'Time-in is set to ' +
+                  clock +
+                  ' PM. Did you mean ' +
+                  clock +
+                  ' AM?'
+            : 'Time-out is set to ' +
+                  clock +
+                  ' AM. Did you mean ' +
+                  clock +
+                  ' PM?';
+    }
+    return [
+        punch && warning(proposed.value, punch === 'time_in'),
+        type.value === 'missing_time_in' && warning(proposedEnd.value, false),
+    ]
+        .filter(Boolean)
+        .join(' ');
+});
+
 const needsRecord = computed(() => type.value !== 'missing_time_in');
 const needsTime = computed(() => type.value !== 'duplicate_attendance');
 
@@ -58,7 +97,12 @@ const needsTime = computed(() => type.value !== 'duplicate_attendance');
 const selectableRecords = computed(() =>
     type.value === 'missing_time_out'
         ? props.records.data.filter(
-              (record) => record.type === 'time_in' && !record.has_time_out,
+              (record) =>
+                  record.type === 'time_in' &&
+                  !record.has_time_out &&
+                  !['pending', 'endorsed', 'returned'].includes(
+                      record.latest_correction_status ?? '',
+                  ),
           )
         : props.records.data,
 );
@@ -83,6 +127,12 @@ const fieldClass =
         <Form
             v-bind="store.form()"
             reset-on-success
+            @success="
+                proposed = '';
+                proposedEnd = '';
+                recordId = '';
+                type = 'missing_time_out';
+            "
             class="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5"
             v-slot="{ errors, processing }"
         >
@@ -124,7 +174,7 @@ const fieldClass =
                     >
                         {{ record.transaction_number }} ·
                         {{ record.type_label }} ·
-                        {{ formatDateTime(record.recorded_at) }}
+                        {{ formatDateTime(record.effective_at) }}
                     </option>
                 </select>
                 <InputError :message="errors.attendance_record_id" />
@@ -142,6 +192,7 @@ const fieldClass =
                 </Label>
                 <Input
                     id="proposed_time"
+                    v-model="proposed"
                     name="proposed_time"
                     type="datetime-local"
                     required
@@ -156,6 +207,7 @@ const fieldClass =
                 >
                 <Input
                     id="proposed_end_time"
+                    v-model="proposedEnd"
                     name="proposed_end_time"
                     type="datetime-local"
                 />
@@ -181,6 +233,17 @@ const fieldClass =
                 <Input id="proposed_details" name="proposed_details" />
             </div>
 
+            <div
+                v-if="periodWarning"
+                :key="periodWarning"
+                class="grid gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
+            >
+                <p role="alert">{{ periodWarning }}</p>
+                <label class="flex items-center gap-2"
+                    ><input type="checkbox" required class="size-4" />I checked
+                    the AM/PM selection.</label
+                >
+            </div>
             <Button type="submit" class="h-11 w-full" :disabled="processing"
                 >Submit request</Button
             >

@@ -4,8 +4,10 @@ namespace App\Models;
 
 use App\Enums\AttendanceSource;
 use App\Enums\AttendanceType;
+use App\Enums\CorrectionType;
 use App\Enums\GeofenceStatus;
 use App\Enums\LocationSource;
+use App\Enums\RequestStatus;
 use Database\Factories\AttendanceRecordFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -107,6 +109,12 @@ class AttendanceRecord extends Model
     {
         $query->where('type', AttendanceType::TimeIn)
             ->whereDoesntHave('timeOut', fn (Builder $timeOut) => $timeOut->notVoided());
+    }
+
+    public function awaitingMissingTimeOut(): bool
+    {
+        return $this->correctionRequests()->where('type', CorrectionType::MissingTimeOut)
+            ->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->exists();
     }
 
     /** @return HasOne<CorrectionRequest, $this> */

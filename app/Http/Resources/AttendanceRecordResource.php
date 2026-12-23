@@ -53,6 +53,7 @@ class AttendanceRecordResource extends JsonResource
                 'id' => $this->employee->id,
                 'employee_code' => $this->employee->employee_code,
                 'full_name' => $this->employee->full_name,
+                'assigned_office' => $this->when($this->employee->relationLoaded('defaultWorkplace'), fn () => $this->employee->defaultWorkplace?->name),
             ]),
             'missing_time_out' => $this->when($this->resource->relationLoaded('timeOut'), fn () => $this->type === AttendanceType::TimeIn
                 && ! $this->isVoided()

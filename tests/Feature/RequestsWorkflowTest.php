@@ -4,6 +4,7 @@ use App\Enums\AttendanceSource;
 use App\Enums\AttendanceType;
 use App\Enums\GeofenceStatus;
 use App\Enums\RequestStatus;
+use App\Enums\UserRole;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
@@ -302,4 +303,44 @@ test('employees cannot review requests', function () {
 
     expect($correction->fresh()->status)->toBe(RequestStatus::Pending)
         ->and($outsideWork->fresh()->status)->toBe(RequestStatus::Pending);
+});
+
+test('overlapping corrections are blocked at filing and again for older duplicates at HR approval', function () {
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::Opd]);
+    $day = today()->subDay()->toDateString();
+    $payload = ['type' => 'missing_time_in', 'proposed_time' => $day.' 08:00', 'proposed_end_time' => $day.' 12:00', 'reason' => 'Missed morning punches'];
+    $this->actingAs($employee->user)->post(route('corrections.store'), $payload)->assertSessionHasNoErrors();
+    $this->post(route('corrections.store'), $payload)->assertSessionHasErrors('proposed_time');
+    $this->post(route('corrections.store'), [...$payload, 'proposed_time' => $day.' 09:00'])->assertSessionHasErrors('proposed_time');
+    $first = CorrectionRequest::sole();
+    $duplicate = $first->replicate();
+    $duplicate->save();
+    $this->actingAs(User::factory()->humanResources()->create())->post(route('admin.corrections.review', $first), ['decision' => 'approve'])->assertSessionHasNoErrors();
+    $this->post(route('admin.corrections.review', $duplicate), ['decision' => 'approve'])->assertRedirect();
+    expect($duplicate->fresh()->status)->toBe(RequestStatus::Pending);
+    expect($employee->attendanceRecords()->count())->toBe(2);
+    $this->actingAs($employee->user)->post(route('corrections.store'), [...$payload, 'proposed_time' => $day.' 11:00', 'proposed_end_time' => $day.' 17:00'])->assertSessionHasErrors('proposed_time');
+    $this->post(route('corrections.store'), [...$payload, 'proposed_time' => $day.' 13:00', 'proposed_end_time' => $day.' 17:00'])->assertSessionHasNoErrors();
+});
+
+test('attendance defaults to work date and lets HR find duplicate punches by recording date', function () {
+    $employee = employeeAt();
+    AttendanceRecord::factory()->count(2)->for($employee)->for($employee->defaultWorkplace)->create(['effective_at' => today()->subDay()->setTime(8, 0), 'recorded_at' => now()]);
+    $filter = ['date_from' => today()->toDateString(), 'exception' => 'duplicate'];
+    $this->actingAs(User::factory()->humanResources()->create())->get(route('admin.attendance.index', $filter))->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
+    $this->get(route('admin.attendance.index', [...$filter, 'date_basis' => 'recorded']))->assertInertia(fn (Assert $page) => $page->has('records.data', 2));
+});
+
+test('an unchanged time and a second duplicate report for the paired punch are refused', function () {
+    $employee = employeeAt();
+    $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create(['effective_at' => today()->subDay()->setTime(8, 0)]);
+    $departure = AttendanceRecord::factory()->timeOutFor($arrival)->create(['effective_at' => today()->subDay()->setTime(17, 0)]);
+    $this->actingAs($employee->user)->post(route('corrections.store'), [
+        'type' => 'incorrect_attendance', 'attendance_record_id' => $arrival->id, 'proposed_time' => $arrival->effective_at->toDateTimeString(), 'reason' => 'Already fixed',
+    ])->assertSessionHasErrors('proposed_time');
+    $payload = ['type' => 'duplicate_attendance', 'reason' => 'Two copies of my shift'];
+    $this->post(route('corrections.store'), [...$payload, 'attendance_record_id' => $arrival->id])->assertSessionHasNoErrors();
+    $this->post(route('corrections.store'), [...$payload, 'attendance_record_id' => $departure->id])->assertSessionHasErrors('attendance_record_id');
+    expect(CorrectionRequest::count())->toBe(1);
 });

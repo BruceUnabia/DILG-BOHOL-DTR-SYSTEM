@@ -103,7 +103,7 @@ export type LocationResult =
     | { ok: false; error: string };
 
 /**
- * Ask the browser for one fresh, high-accuracy position. Never rejects: a denied or failed
+ * Retry a slow or unavailable GPS fix using standard accuracy. Never rejects: a denied or failed
  * request resolves with an error message so attendance can still be recorded as UNVERIFIED.
  */
 export function getCurrentLocation(
@@ -128,28 +128,38 @@ export function getCurrentLocation(
             return;
         }
 
-        navigator.geolocation.getCurrentPosition(
-            (position) =>
-                resolve({
-                    ok: true,
-                    latitude: position.coords.latitude,
-                    longitude: position.coords.longitude,
-                    accuracy: position.coords.accuracy,
-                }),
-            (error) => {
-                const reasons: Record<number, string> = {
-                    1: 'Location permission denied',
-                    2: 'Location unavailable',
-                    3: 'Location request timed out',
-                };
+        function locate(enableHighAccuracy: boolean): void {
+            navigator.geolocation.getCurrentPosition(
+                (position) =>
+                    resolve({
+                        ok: true,
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy: position.coords.accuracy,
+                    }),
+                (error) => {
+                    if (
+                        enableHighAccuracy &&
+                        (error.code === 2 || error.code === 3)
+                    ) {
+                        locate(false);
+                        return;
+                    }
+                    const reasons: Record<number, string> = {
+                        1: 'Location permission denied',
+                        2: 'Location unavailable',
+                        3: 'Location timed out. Check that precise location is enabled and move near a window',
+                    };
 
-                resolve({
-                    ok: false,
-                    error: reasons[error.code] ?? error.message,
-                });
-            },
-            { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
-        );
+                    resolve({
+                        ok: false,
+                        error: reasons[error.code] ?? error.message,
+                    });
+                },
+                { enableHighAccuracy, timeout: timeoutMs, maximumAge: 0 },
+            );
+        }
+        locate(true);
     });
 }
 

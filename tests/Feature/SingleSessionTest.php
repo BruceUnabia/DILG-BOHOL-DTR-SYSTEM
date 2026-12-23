@@ -99,3 +99,17 @@ test('two-factor sign-in replaces a session only after the challenge succeeds', 
     requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $first)->assertRedirect(route('login'));
     requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $confirmed)->assertOk();
 });
+
+test('deactivation blocks login and invalidates existing and remembered sessions even after reactivation', function () {
+    config(['session.driver' => 'array']);
+    $user = User::factory()->create();
+    $credentials = ['email' => $user->email, 'password' => 'password', 'remember' => true];
+    $cookies = sessionCookiesFrom(requestWithSessionCookies($this, 'POST', route('login.store'), $credentials));
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertOk();
+    $user->refresh()->update(['is_active' => false]);
+    expect($user->fresh()->remember_token)->toBeNull();
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertRedirect(route('login'));
+    requestWithSessionCookies($this, 'POST', route('login.store'), $credentials)->assertSessionHasErrors(['email' => 'Your account is inactive. Contact HR to reactivate it.']);
+    $user->update(['is_active' => true]);
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertRedirect(route('login'));
+});

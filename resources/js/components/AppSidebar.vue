@@ -126,10 +126,17 @@ const employeeItems: NavItem[] = [
                 />
                 <NavMain label="Requests" :items="requestItems" />
                 <NavMain
-                    v-if="!isClusterHead"
-                    label="Records and setup"
-                    :items="setupItems"
+                    v-if="isClusterHead"
+                    label="Workplace"
+                    :items="[
+                        {
+                            title: 'Workplace QR code',
+                            href: workplaces(),
+                            icon: Building2,
+                        },
+                    ]"
                 />
+                <NavMain v-else label="Records and setup" :items="setupItems" />
             </template>
             <NavMain v-else label="My attendance" :items="employeeItems" />
         </SidebarContent>

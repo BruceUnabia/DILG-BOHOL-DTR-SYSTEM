@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import AuditEntry from '@/components/dtr/AuditEntry.vue';
 import AttendancePhoto from '@/components/dtr/AttendancePhoto.vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
 import GeofenceMap from '@/components/dtr/GeofenceMap.vue';
@@ -31,6 +33,7 @@ const props = defineProps<{
     auditLogs: {
         id: number;
         action: string;
+        message: string;
         user: string | null;
         old_values: Record<string, unknown> | null;
         new_values: Record<string, unknown> | null;
@@ -66,13 +69,14 @@ const mapPoints = computed(() =>
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <p class="text-sm text-muted-foreground">
-                    {{ record.employee?.employee_code }} ·
                     <Link
                         v-if="record.employee"
                         :href="employeeProfile(record.employee.id)"
                         class="text-primary underline-offset-4 hover:underline"
-                        >{{ record.employee.full_name }}</Link
-                    >
+                        ><EmployeeIdentity
+                            :name="record.employee.full_name"
+                            :office="record.employee.assigned_office"
+                    /></Link>
                 </p>
                 <h1 class="text-xl font-semibold tracking-tight">
                     {{ record.transaction_number }} — {{ record.type_label }}
@@ -253,23 +257,11 @@ const mapPoints = computed(() =>
                     :key="log.id"
                     class="rounded-md bg-muted/50 p-2"
                 >
-                    <p>
-                        <span class="font-mono text-xs">{{ log.action }}</span>
-                        by {{ log.user ?? 'system' }} ·
+                    <p class="text-xs text-muted-foreground">
+                        {{ log.user ?? 'System' }} &middot;
                         {{ formatDateTime(log.created_at) }}
                     </p>
-                    <p
-                        v-if="log.old_values"
-                        class="text-xs text-muted-foreground"
-                    >
-                        Before: {{ JSON.stringify(log.old_values) }}
-                    </p>
-                    <p
-                        v-if="log.new_values"
-                        class="text-xs text-muted-foreground"
-                    >
-                        After: {{ JSON.stringify(log.new_values) }}
-                    </p>
+                    <AuditEntry :log="log" />
                 </li>
             </ul>
         </section>

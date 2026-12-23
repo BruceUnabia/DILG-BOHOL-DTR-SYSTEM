@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link, useForm, usePoll } from '@inertiajs/vue3';
-import { Check, ChevronRight, Inbox, KeyRound, X } from '@lucide/vue';
+import { Check, ChevronRight, KeyRound, X } from '@lucide/vue';
 import { ref } from 'vue';
 import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
 import RequesterAvatar from '@/components/dtr/RequesterAvatar.vue';
@@ -35,7 +36,7 @@ type Ticket = {
     id: number;
     employee: string;
     avatar: string | null;
-    employee_code: string;
+    assigned_office: string | null;
     workplace: string;
     reason: string;
     created_at: string;
@@ -54,6 +55,7 @@ const props = defineProps<{
     validHours: number;
 }>();
 
+const expanded = ref<number | null>(null);
 const selected = ref<Ticket | null>(null);
 const form = useForm({ decision: '', notes: '', workplace: props.workplace });
 usePoll(20000, { only: ['requests', 'pendingCount'] });
@@ -71,24 +73,25 @@ function submit(): void {
         preserveScroll: true,
         onSuccess: () => {
             selected.value = null;
+            expanded.value = null;
         },
     });
 }
 </script>
 
 <template>
-    <div class="flex min-w-0 flex-col gap-5 p-4 md:p-6">
+    <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
         <Head title="Access code requests" />
-        <header class="space-y-1">
-            <h1 class="text-2xl font-semibold tracking-tight">
-                Access code requests
-            </h1>
-            <p class="text-sm text-muted-foreground">
-                Each approval unlocks one attendance entry for the requester.
-                Unused codes expire after {{ validHours }} hours.
-            </p>
-        </header>
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <header class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+                <h1 class="text-xl font-semibold tracking-tight">
+                    Access code requests
+                </h1>
+                <p class="text-sm text-muted-foreground">
+                    Each code allows one attendance entry and expires after
+                    {{ validHours }} hours.
+                </p>
+            </div>
             <nav
                 aria-label="Request status"
                 class="inline-flex rounded-lg border bg-card p-1 text-sm font-medium"
@@ -118,91 +121,184 @@ function submit(): void {
                     >
                 </Link>
             </nav>
-            <Link
-                v-if="workplace"
-                :href="index({ query: { history: history ? 1 : null } })"
-                class="text-sm font-medium text-primary underline"
-                >Show all workplaces</Link
-            >
-        </div>
-        <section class="divide-y overflow-hidden rounded-xl border bg-card">
-            <div
-                v-if="!requests.data.length"
-                class="grid justify-items-center gap-2 px-4 py-12 text-center"
-            >
-                <Inbox class="size-7 text-muted-foreground" />
-                <h2 class="font-semibold">
-                    {{
-                        history ? 'No reviewed requests' : 'No requests waiting'
-                    }}
-                </h2>
-                <p class="text-sm text-muted-foreground">
-                    {{
-                        history
-                            ? 'Decisions and code status will appear here.'
-                            : 'New requests appear here automatically.'
-                    }}
-                </p>
-            </div>
-            <article
-                v-for="ticket in requests.data"
-                :key="ticket.id"
-                class="grid items-center gap-3 p-4 text-sm wrap-anywhere sm:p-5 xl:grid-cols-[minmax(12rem,1fr)_minmax(15rem,1.4fr)_auto] xl:gap-6"
-            >
-                <div class="flex min-w-0 items-center gap-3">
-                    <RequesterAvatar
-                        :name="ticket.employee"
-                        :src="ticket.avatar"
-                    />
-                    <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="font-semibold">{{ ticket.employee }}</h2>
-                            <StatusBadge
-                                v-if="history"
-                                class="capitalize"
-                                :tone="tones[ticket.status]"
-                                :label="ticket.status"
-                            />
-                        </div>
-                        <p class="text-muted-foreground">
-                            {{ ticket.employee_code }} · {{ ticket.workplace }}
-                        </p>
-                    </div>
-                </div>
-                <div class="space-y-1">
-                    <p class="text-xs text-muted-foreground">
-                        #{{ ticket.id }} ·
-                        {{ formatDateTime(ticket.created_at) }}
-                    </p>
-                    <p>{{ ticket.reason }}</p>
-                    <p v-if="history" class="text-xs text-muted-foreground">
-                        {{ ticket.reviewer }} ·
-                        {{ formatDateTime(ticket.reviewed_at) }}
-                    </p>
-                    <p v-if="ticket.notes" class="text-muted-foreground">
-                        {{ ticket.notes }}
-                    </p>
-                </div>
-                <div v-if="!history" class="flex flex-wrap gap-2">
-                    <Button variant="outline" @click="choose(ticket, 'reject')"
-                        ><X /> Reject</Button
-                    >
-                    <Button @click="choose(ticket, 'approve')"
-                        ><Check /> Approve</Button
-                    >
-                </div>
-                <Button
-                    v-else-if="ticket.code_id"
-                    as-child
-                    variant="outline"
-                    class="w-fit"
+        </header>
+        <Link
+            v-if="workplace"
+            :href="index({ query: { history: history ? 1 : null } })"
+            class="text-sm font-medium text-primary underline"
+            >Show all workplaces</Link
+        >
+        <div
+            class="max-w-full overflow-x-auto rounded-xl border bg-card"
+            role="region"
+            aria-label="Access code requests"
+            tabindex="0"
+        >
+            <table class="w-full text-left text-sm max-lg:block lg:table-fixed">
+                <caption class="sr-only">
+                    Access code requests and review details
+                </caption>
+                <thead
+                    class="border-b bg-muted/60 text-xs text-muted-foreground max-lg:sr-only"
                 >
-                    <Link :href="show(ticket.code_id)"
-                        >Code details <ChevronRight
-                    /></Link>
-                </Button>
-            </article>
-        </section>
+                    <tr class="[&>th]:px-4 [&>th]:py-3 [&>th]:font-semibold">
+                        <th scope="col">Employee</th>
+                        <th scope="col" class="w-[23%]">Requested site</th>
+                        <th scope="col" class="w-40">Requested</th>
+                        <th scope="col" class="w-32">Status</th>
+                        <th scope="col" class="w-24">Details</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y max-lg:block">
+                    <tr v-if="!requests.data.length" class="max-lg:block">
+                        <td
+                            colspan="5"
+                            class="p-8 text-center text-muted-foreground max-lg:block"
+                        >
+                            {{
+                                history
+                                    ? 'No reviewed requests.'
+                                    : 'No requests waiting. New requests appear here automatically.'
+                            }}
+                        </td>
+                    </tr>
+                    <template v-for="ticket in requests.data" :key="ticket.id">
+                        <tr
+                            class="wrap-anywhere max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-2 max-lg:p-4 lg:[&>*]:px-4 lg:[&>*]:py-3"
+                            :class="
+                                expanded === ticket.id
+                                    ? 'bg-secondary'
+                                    : 'hover:bg-secondary/50'
+                            "
+                        >
+                            <th
+                                scope="row"
+                                class="font-medium max-lg:col-span-2"
+                            >
+                                <div class="flex items-center gap-3">
+                                    <RequesterAvatar
+                                        :name="ticket.employee"
+                                        :src="ticket.avatar"
+                                    />
+                                    <EmployeeIdentity
+                                        :name="ticket.employee"
+                                        :office="ticket.assigned_office"
+                                    />
+                                </div>
+                            </th>
+                            <td>
+                                <span class="lg:hidden"
+                                    >Requested site &middot; </span
+                                >{{ ticket.workplace }}
+                            </td>
+                            <td
+                                class="max-lg:col-start-1 max-lg:row-start-3 max-lg:text-muted-foreground"
+                            >
+                                <time :datetime="ticket.created_at">{{
+                                    formatDateTime(ticket.created_at)
+                                }}</time>
+                            </td>
+                            <td
+                                class="max-lg:col-start-2 max-lg:row-start-2 max-lg:justify-self-end"
+                            >
+                                <StatusBadge
+                                    class="capitalize"
+                                    :tone="tones[ticket.status]"
+                                    :label="ticket.status"
+                                />
+                            </td>
+                            <td class="max-lg:justify-self-end">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    :aria-expanded="expanded === ticket.id"
+                                    :aria-controls="'details-' + ticket.id"
+                                    @click="
+                                        expanded =
+                                            expanded === ticket.id
+                                                ? null
+                                                : ticket.id
+                                    "
+                                >
+                                    {{
+                                        expanded === ticket.id ? 'Hide' : 'View'
+                                    }}
+                                    <span class="sr-only"
+                                        >details for {{ ticket.employee }},
+                                        request #{{ ticket.id }}</span
+                                    >
+                                </Button>
+                            </td>
+                        </tr>
+                        <tr
+                            v-show="expanded === ticket.id"
+                            :id="'details-' + ticket.id"
+                            class="max-lg:block"
+                        >
+                            <td
+                                colspan="5"
+                                class="bg-card p-4 wrap-anywhere max-lg:block"
+                            >
+                                <dl
+                                    class="grid gap-x-5 gap-y-2 sm:grid-cols-[auto_1fr]"
+                                >
+                                    <dt class="text-muted-foreground">
+                                        Request
+                                    </dt>
+                                    <dd>#{{ ticket.id }}</dd>
+                                    <dt class="text-muted-foreground">
+                                        Reason
+                                    </dt>
+                                    <dd>{{ ticket.reason }}</dd>
+                                    <template v-if="history">
+                                        <dt class="text-muted-foreground">
+                                            Reviewed by
+                                        </dt>
+                                        <dd>
+                                            {{ ticket.reviewer }} &middot;
+                                            {{
+                                                formatDateTime(
+                                                    ticket.reviewed_at,
+                                                )
+                                            }}
+                                        </dd>
+                                    </template>
+                                    <template v-if="ticket.notes">
+                                        <dt class="text-muted-foreground">
+                                            Note to employee
+                                        </dt>
+                                        <dd>{{ ticket.notes }}</dd>
+                                    </template>
+                                </dl>
+                                <div
+                                    v-if="!history"
+                                    class="mt-4 flex flex-wrap gap-2"
+                                >
+                                    <Button
+                                        variant="outline"
+                                        @click="choose(ticket, 'reject')"
+                                        ><X /> Reject</Button
+                                    >
+                                    <Button @click="choose(ticket, 'approve')"
+                                        ><Check /> Approve</Button
+                                    >
+                                </div>
+                                <Button
+                                    v-else-if="ticket.code_id"
+                                    as-child
+                                    variant="outline"
+                                    class="mt-4"
+                                >
+                                    <Link :href="show(ticket.code_id)"
+                                        >Code details <ChevronRight
+                                    /></Link>
+                                </Button>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
         <PaginationLinks
             v-if="requests.last_page > 1"
             :links="requests.links"

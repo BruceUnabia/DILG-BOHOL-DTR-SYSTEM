@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Recaller;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 
 /**
@@ -18,8 +20,13 @@ final class SingleSessionGuard extends SessionGuard
 {
     private const SESSION_TOKEN = 'auth.single_session_token';
 
+    private const INACTIVE = 'Your account is inactive. Contact HR to reactivate it.';
+
     public function login(Authenticatable $user, mixed $remember = false): void
     {
+        if ($user instanceof User && ! $user->is_active) {
+            throw ValidationException::withMessages(['email' => self::INACTIVE]);
+        }
         $token = $this->rotateToken($user);
         if ($token === null) {
             throw new AuthenticationException;
@@ -32,20 +39,21 @@ final class SingleSessionGuard extends SessionGuard
     public function user(): ?Authenticatable
     {
         $user = parent::user();
-        if ($user === null || ! $this->session->has($this->getName())) {
+        $inactive = $user instanceof User && ! $user->is_active;
+        if ($user === null || (! $inactive && ! $this->session->has($this->getName()))) {
             return $user;
         }
 
         $stored = $this->session->get(self::SESSION_TOKEN);
         $current = $user->getRememberToken();
-        if (is_string($stored) && is_string($current) && hash_equals($current, $stored)) {
+        if (! $inactive && is_string($stored) && is_string($current) && hash_equals($current, $stored)) {
             return $user;
         }
 
         $this->clearUserDataFromStorage();
         $this->session->invalidate();
         $this->session->regenerateToken();
-        $this->session->flash('status', __('Your session ended. Sign in again to continue.'));
+        $this->session->flash('status', $inactive ? self::INACTIVE : __('Your session ended. Sign in again to continue.'));
         $this->user = null;
         $this->loggedOut = true;
 
@@ -86,7 +94,7 @@ final class SingleSessionGuard extends SessionGuard
 
         $column = $user->getRememberTokenName();
         $token = Str::random(60);
-        $query = $user->newQuery()->whereKey($user->getKey())->toBase();
+        $query = $user->newQuery()->whereKey($user->getKey())->where('is_active', true)->toBase();
         if ($previousToken !== null) {
             $query->where($column, $previousToken);
         }

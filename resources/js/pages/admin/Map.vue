@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, router, Link } from '@inertiajs/vue3';
 import { computed, reactive, watch } from 'vue';
 import GeofenceBadge from '@/components/dtr/GeofenceBadge.vue';
@@ -152,13 +153,13 @@ function openRecord(id: number): void {
         />
 
         <div class="overflow-x-auto rounded-xl border bg-card">
-            <table class="w-full text-sm">
+            <table class="w-full min-w-[52rem] table-fixed text-sm">
                 <thead
                     class="bg-muted/50 text-left text-xs text-muted-foreground"
                 >
                     <tr>
                         <th class="px-3 py-2 font-medium">Transaction</th>
-                        <th class="px-3 py-2 font-medium">Employee</th>
+                        <th class="w-[28%] px-3 py-2 font-medium">Employee</th>
                         <th class="px-3 py-2 font-medium">Server time</th>
                         <th class="px-3 py-2 font-medium">Geofence</th>
                         <th class="px-3 py-2 text-right font-medium">
@@ -185,15 +186,17 @@ function openRecord(id: number): void {
                             {{ record.transaction_number }}
                         </td>
                         <td class="px-3 py-2">
-                            {{ record.employee?.employee_code }} ·
                             <Link
                                 v-if="record.employee"
+                                @click.stop
                                 :href="employeeProfile(record.employee.id)"
                                 class="text-primary underline-offset-4 hover:underline"
-                                >{{ record.employee.full_name }}</Link
-                            >
+                                ><EmployeeIdentity
+                                    :name="record.employee.full_name"
+                                    :office="record.employee.assigned_office"
+                            /></Link>
                         </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
+                        <td class="px-3 py-2">
                             {{ formatDateTime(record.recorded_at) }}
                         </td>
                         <td class="px-3 py-2">

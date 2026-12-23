@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\WorkplaceRequest;
 use App\Models\AuditLog;
+use App\Models\Employee;
+use App\Models\User;
 use App\Models\Workplace;
 use App\Services\Attendance\AccessCodeService;
 use BaconQrCode\Renderer\GDLibRenderer;
@@ -26,7 +29,7 @@ class WorkplaceController extends Controller
 
         return Inertia::render('admin/workplaces/Index', [
             'workplaces' => Workplace::query()
-                ->when($user->isOfficeAdmin(),
+                ->when($user->endorsesAttendanceRequests(),
                     fn (Builder $query) => $query->whereKey($user->workplace_id)->select(['id', 'name', 'address', 'is_active']),
                     fn (Builder $query) => $query->withCount('attendanceRecords'))
                 ->orderBy('name')
@@ -40,6 +43,16 @@ class WorkplaceController extends Controller
 
         return Inertia::render('admin/workplaces/Show', [
             'workplace' => $workplace->only(['id', 'name', 'address', 'is_active']),
+            'clusterHeads' => User::query()->where('workplace_id', $workplace->id)
+                ->where('role', UserRole::ClusterHead)->where('is_active', true)
+                ->orderBy('name')->pluck('name'),
+            'details' => $request->user()->isHumanResources() ? [
+                ...$workplace->only(['latitude', 'longitude', 'geofence_radius_meters']),
+                'max_gps_accuracy_meters' => Workplace::accuracyLimit($workplace->geofence_radius_meters),
+                'employees_count' => Employee::query()->where('default_workplace_id', $workplace->id)->count(),
+                'attendance_records_count' => $workplace->attendanceRecords()->count(),
+                'maxRadius' => Workplace::MAX_RADIUS_METERS,
+            ] : null,
         ]);
     }
 
@@ -86,7 +99,6 @@ class WorkplaceController extends Controller
     public function create(): Response
     {
         return Inertia::render('admin/workplaces/Form', [
-            'workplace' => null,
             'maxRadius' => Workplace::MAX_RADIUS_METERS,
             'defaults' => [
                 'geofence_radius_meters' => min(config()->integer('dtr.default_geofence_radius_meters'), Workplace::MAX_RADIUS_METERS),
@@ -112,13 +124,9 @@ class WorkplaceController extends Controller
         return to_route('admin.workplaces.index');
     }
 
-    public function edit(Workplace $workplace): Response
+    public function edit(Workplace $workplace): RedirectResponse
     {
-        return Inertia::render('admin/workplaces/Form', [
-            'workplace' => $workplace,
-            'maxRadius' => Workplace::MAX_RADIUS_METERS,
-            'defaults' => null,
-        ]);
+        return to_route('admin.workplaces.show', $workplace);
     }
 
     public function update(WorkplaceRequest $request, Workplace $workplace): RedirectResponse
@@ -136,6 +144,6 @@ class WorkplaceController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Workplace updated.')]);
 
-        return to_route('admin.workplaces.index');
+        return to_route('admin.workplaces.show', $workplace);
     }
 }

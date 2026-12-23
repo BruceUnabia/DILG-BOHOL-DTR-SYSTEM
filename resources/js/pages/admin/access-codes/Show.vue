@@ -8,6 +8,7 @@ import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/dtr';
 import { index, revoke } from '@/routes/admin/access-codes';
+import { show as showAttendance } from '@/routes/admin/attendance';
 
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Access Codes', href: index() }] },
@@ -25,7 +26,14 @@ const props = defineProps<{
         revoked_at: string | null;
         status: 'approved' | 'used' | 'expired' | 'revoked' | 'retired';
     };
-    uses?: {
+    attendance?: {
+        id: number;
+        transaction: string;
+        type: string;
+        recorded_at: string;
+        voided: boolean;
+    } | null;
+    checks?: {
         id: number;
         employee: string | null;
         result: string;
@@ -34,13 +42,13 @@ const props = defineProps<{
     }[];
 }>();
 
-const resultTones: Record<string, BadgeTone> = {
-    accepted: 'green',
-    used: 'blue',
-    invalid: 'red',
-    expired: 'gray',
-    revoked: 'red',
-    workplace_inactive: 'yellow',
+const checkResults: Record<string, { label: string; tone: BadgeTone }> = {
+    accepted: { label: 'Valid code', tone: 'blue' },
+    used: { label: 'Already used', tone: 'red' },
+    invalid: { label: 'Invalid code', tone: 'red' },
+    expired: { label: 'Expired', tone: 'gray' },
+    revoked: { label: 'Revoked', tone: 'red' },
+    workplace_inactive: { label: 'Inactive workplace', tone: 'yellow' },
 };
 
 const form = useForm({ code: '' });
@@ -98,6 +106,27 @@ function revokeCode(): void {
                 <dd>{{ accessCode.created_by ?? '—' }}</dd>
                 <dt class="text-muted-foreground">Expires</dt>
                 <dd>{{ formatDateTime(accessCode.expires_at) }}</dd>
+                <template v-if="checks && accessCode.status !== 'retired'">
+                    <dt class="text-muted-foreground">Attendance</dt>
+                    <dd v-if="attendance">
+                        <Link
+                            :href="showAttendance(attendance.id)"
+                            class="font-medium text-primary underline underline-offset-4"
+                            >{{ attendance.transaction }}</Link
+                        >
+                        &middot; {{ attendance.type }} &middot;
+                        {{ formatDateTime(attendance.recorded_at) }}
+                        <span
+                            v-if="attendance.voided"
+                            class="font-medium text-destructive"
+                            >(Voided)</span
+                        >
+                    </dd>
+                    <dd v-else-if="accessCode.status === 'used'">
+                        Marked used without a linked attendance record.
+                    </dd>
+                    <dd v-else>No attendance recorded.</dd>
+                </template>
                 <template v-if="accessCode.revoked_at"
                     ><dt class="text-muted-foreground">Revoked</dt>
                     <dd>
@@ -115,10 +144,21 @@ function revokeCode(): void {
             >
             <InputError :message="form.errors.code" />
         </section>
-        <section v-if="uses" class="overflow-hidden rounded-xl border bg-card">
-            <h2 class="border-b px-4 py-2.5 text-sm font-semibold">
-                Usage history (last 100 attempts)
-            </h2>
+        <details
+            v-if="checks"
+            class="overflow-hidden rounded-xl border bg-card"
+        >
+            <summary
+                class="cursor-pointer px-4 py-3 text-sm font-semibold hover:bg-muted"
+            >
+                Code validation checks ({{
+                    checks.length === 100 ? 'latest 100' : checks.length
+                }})
+            </summary>
+            <p class="border-t px-4 py-3 text-sm text-muted-foreground">
+                Each attempt checks whether the code is valid. A one-time code
+                is used only when a time-in or time-out is saved.
+            </p>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead
@@ -132,32 +172,40 @@ function revokeCode(): void {
                         </tr>
                     </thead>
                     <tbody class="divide-y">
-                        <tr v-if="uses.length === 0">
+                        <tr v-if="checks.length === 0">
                             <td
                                 colspan="4"
                                 class="px-4 py-6 text-center text-muted-foreground"
                             >
-                                Not used yet.
+                                No validation attempts yet.
                             </td>
                         </tr>
-                        <tr v-for="use in uses" :key="use.id">
+                        <tr v-for="check in checks" :key="check.id">
                             <td class="px-4 py-2 whitespace-nowrap">
-                                {{ formatDateTime(use.created_at) }}
+                                {{ formatDateTime(check.created_at) }}
                             </td>
-                            <td class="px-4 py-2">{{ use.employee ?? '—' }}</td>
+                            <td class="px-4 py-2">
+                                {{ check.employee ?? '—' }}
+                            </td>
                             <td class="px-4 py-2">
                                 <StatusBadge
-                                    :tone="resultTones[use.result] ?? 'gray'"
-                                    :label="use.result.replace('_', ' ')"
+                                    :tone="
+                                        checkResults[check.result]?.tone ??
+                                        'gray'
+                                    "
+                                    :label="
+                                        checkResults[check.result]?.label ??
+                                        check.result
+                                    "
                                 />
                             </td>
                             <td class="px-4 py-2 font-mono text-xs">
-                                {{ use.ip_address ?? '—' }}
+                                {{ check.ip_address ?? '—' }}
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
-        </section>
+        </details>
     </div>
 </template>

@@ -9,12 +9,14 @@ use App\Models\User;
 use App\Models\Workplace;
 use Inertia\Testing\AssertableInertia as Assert;
 
-test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary codes expire', function () {
+test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary codes expire', function (UserRole $role) {
     $employee = employeeAt();
     $workplace = $employee->defaultWorkplace;
-    $admin = User::factory()->admin()->create(['workplace_id' => $workplace->id]);
+    $admin = User::factory()->create(['role' => $role, 'workplace_id' => $workplace->id]);
     $this->actingAs($admin)->get(route('admin.workplaces.show', $workplace))
-        ->assertInertia(fn (Assert $page) => $page->component('admin/workplaces/Show')->where('workplace.name', $workplace->name));
+        ->assertInertia(fn (Assert $page) => $page->component('admin/workplaces/Show')->where('workplace.name', $workplace->name)
+            ->where('details', null)->missing('workplace.latitude'));
+    $this->put(route('admin.workplaces.update', $workplace), ['name' => 'Unauthorized'])->assertForbidden();
     $preview = $this->get(route('admin.workplaces.qr-preview', $workplace))
         ->assertOk()
         ->assertHeader('Content-Type', 'image/png')
@@ -39,7 +41,9 @@ test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary
         ->assertOk()->assertJsonPath('workplace.id', $workplace->id);
 
     $otherWorkplace = Workplace::factory()->create();
-    $this->actingAs($admin)->get(route('admin.workplaces.show', $otherWorkplace))->assertNotFound();
+    $this->actingAs($admin)->get(route('admin.workplaces.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('workplaces', 1)->where('workplaces.0.id', $workplace->id));
+    $this->get(route('admin.workplaces.show', $otherWorkplace))->assertNotFound();
     $this->get(route('admin.workplaces.qr-preview', $otherWorkplace))->assertNotFound();
     $this->actingAs($admin)->get(route('admin.workplaces.qr', ['workplace' => $otherWorkplace, 'format' => 'png']))
         ->assertNotFound();
@@ -49,7 +53,7 @@ test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary
         ->get(route('admin.workplaces.qr', ['workplace' => $workplace, 'format' => 'png']))
         ->assertForbidden();
     $this->get(route('admin.workplaces.qr-preview', $workplace))->assertForbidden();
-});
+})->with([UserRole::Admin, UserRole::ClusterHead]);
 
 test('printed workplace QR links use the configured deployment URL', function () {
     config(['app.url' => 'https://attendance.example.test/dtr/']);

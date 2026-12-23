@@ -75,7 +75,9 @@ class DashboardController extends Controller
                 'position' => $employee->position,
                 'workplace' => $employee->defaultWorkplace?->name,
             ],
-            'canRequestCode' => (bool) $employee->defaultWorkplace?->is_active,
+            'canRequestCode' => (bool) $employee->defaultWorkplace?->is_active && ! isset($fieldOfficerAttendance['timeOut']),
+            'isOpd' => $request->user()->role === UserRole::Opd,
+            'awaitingTimeOut' => $openTimeIn !== null && $openTimeIn->effective_at->lt($today) && $openTimeIn->awaitingMissingTimeOut(),
             'accessRequest' => function () use ($employee): ?array {
                 $ticket = AccessCodeRequest::latestFor($employee);
                 if (! $ticket) {

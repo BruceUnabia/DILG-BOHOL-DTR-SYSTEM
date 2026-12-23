@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\ReviewAccessCodeRequest;
 use App\Models\AccessCode;
 use App\Models\AccessCodeRequest;
 use App\Models\AccessCodeUse;
+use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\User;
@@ -38,7 +39,7 @@ class AccessCodeController extends Controller
             'workplace' => $workplace,
             'validHours' => config()->integer('dtr.access_code_ttl_hours'),
             'pendingCount' => (clone $tickets)->where('status', RequestStatus::Pending)->count(),
-            'requests' => $tickets->with(['employee:id,user_id,full_name,employee_code', 'employee.user:id,profile_picture_path', 'workplace:id,name', 'reviewer:id,name', 'accessCode'])
+            'requests' => $tickets->with(['employee:id,user_id,full_name,employee_code,default_workplace_id', 'employee.defaultWorkplace:id,name', 'employee.user:id,profile_picture_path', 'workplace:id,name', 'reviewer:id,name', 'accessCode'])
                 ->where('status', $history ? '!=' : '=', RequestStatus::Pending)
                 ->when($history, fn (Builder $query) => $query->latest('reviewed_at')->latest('id'), fn (Builder $query) => $query->oldest('id'))
                 ->paginate(15)->withQueryString()
@@ -47,6 +48,7 @@ class AccessCodeController extends Controller
                     'employee' => $ticket->employee->full_name,
                     'avatar' => $ticket->requesterAvatar(),
                     'employee_code' => $ticket->employee->employee_code,
+                    'assigned_office' => $ticket->employee->defaultWorkplace?->name,
                     'workplace' => $ticket->workplace->name,
                     'reason' => $ticket->reason,
                     'created_at' => $ticket->created_at->toIso8601String(),
@@ -78,6 +80,10 @@ class AccessCodeController extends Controller
                 throw ValidationException::withMessages(['decision' => 'The account or workplace assignment changed. Reject this request and ask the employee to submit a new one.']);
             }
 
+            if ($approved && $employee->completedFieldOfficerDay()) {
+                throw ValidationException::withMessages(['decision' => 'Attendance is already complete for today. Reject this request.']);
+            }
+
             $code = $approved ? $codes->generate($ticket, $user) : null;
             $ticket->forceFill([
                 'status' => $approved ? RequestStatus::Approved : RequestStatus::Rejected,
@@ -104,6 +110,13 @@ class AccessCodeController extends Controller
         $user = $request->user();
         $this->authorizeCode($user, $accessCode);
 
+        $record = $user->isHumanResources() && $accessCode->accessRequest
+            ? AttendanceRecord::query()
+                ->where('access_code_id', $accessCode->id)
+                ->where('employee_id', $accessCode->accessRequest->employee_id)
+                ->first()
+            : null;
+
         return Inertia::render('admin/access-codes/Show', [
             'accessCode' => [
                 'id' => $accessCode->id,
@@ -116,16 +129,25 @@ class AccessCodeController extends Controller
                 'revoked_at' => $accessCode->revoked_at?->toIso8601String(),
                 'status' => $accessCode->accessRequest?->displayStatus() ?? 'retired',
             ],
-            ...($user->isHumanResources() ? ['uses' => $accessCode->uses()
-                ->with('employee:id,employee_code,full_name')
-                ->latest('id')->limit(100)->get()
-                ->map(fn (AccessCodeUse $use) => [
-                    'id' => $use->id,
-                    'employee' => $use->employee ? $use->employee->employee_code.' - '.$use->employee->full_name : null,
-                    'result' => $use->result->value,
-                    'ip_address' => $use->ip_address,
-                    'created_at' => $use->created_at->toIso8601String(),
-                ])] : []),
+            ...($user->isHumanResources() ? [
+                'attendance' => $record ? [
+                    'id' => $record->id,
+                    'transaction' => $record->transaction_number,
+                    'type' => $record->type->label(),
+                    'recorded_at' => $record->recorded_at->toIso8601String(),
+                    'voided' => $record->voided_at !== null,
+                ] : null,
+                'checks' => $accessCode->uses()
+                    ->with('employee:id,employee_code,full_name')
+                    ->latest('id')->limit(100)->get()
+                    ->map(fn (AccessCodeUse $use) => [
+                        'id' => $use->id,
+                        'employee' => $use->employee ? $use->employee->employee_code.' - '.$use->employee->full_name : null,
+                        'result' => $use->result->value,
+                        'ip_address' => $use->ip_address,
+                        'created_at' => $use->created_at->toIso8601String(),
+                    ]),
+            ] : []),
         ]);
     }
 

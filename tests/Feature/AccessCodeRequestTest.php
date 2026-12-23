@@ -5,6 +5,7 @@ use App\Enums\RequestStatus;
 use App\Enums\UserRole;
 use App\Models\AccessCode;
 use App\Models\AccessCodeRequest;
+use App\Models\AttendanceRecord;
 use App\Models\User;
 use App\Models\Workplace;
 use Illuminate\Support\Facades\Storage;
@@ -59,6 +60,12 @@ test('an employee requests one personal code and either reviewer can grant it on
         ->where('accessRequest.code', $code->code)->where('accessRequest.status', 'approved'));
     $this->post(route('attendance.request-access-code'), $payload)->assertSessionHasErrors('reason');
     $this->postJson(route('attendance.access'), ['code' => $code->code])->assertOk();
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('accessRequest.code', $code->code)->where('accessRequest.status', 'approved'));
+    $this->postJson(route('attendance.access'), ['code' => $code->code])->assertOk();
+    Storage::fake('local');
+    $this->postJson(route('attendance.store'), ['type' => 'time_in', 'photo' => fakeSelfie(320, 320), ...insideLocation($employee->defaultWorkplace)])
+        ->assertCreated();
     $this->postJson(route('attendance.access'), ['code' => $code->code])->assertUnprocessable()
         ->assertJsonValidationErrors(['code' => AccessCodeUseResult::Used->message()]);
     expect($code->fresh()->use_count)->toBe(1);
@@ -66,6 +73,41 @@ test('an employee requests one personal code and either reviewer can grant it on
         ->where('accessRequest.status', 'used')->where('accessRequest.code', null));
     $this->post(route('attendance.request-access-code'), $payload)->assertRedirectToRoute('dashboard');
 })->with([UserRole::ClusterHead, UserRole::HumanResources]);
+
+test('repeated checks allow one saved punch even with an earlier valid session ticket', function () {
+    Storage::fake('local');
+    $employee = employeeAt();
+    $hr = User::factory()->humanResources()->create();
+    $code = scanWorkplaceCode($this, $employee);
+    $earlierTicket = session('dtr.attendance_ticket');
+
+    $this->postJson(route('attendance.access'), ['code' => $code->code])->assertOk();
+    $this->actingAs($hr)->get(route('admin.access-codes.show', $code))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('accessCode.status', 'approved')->where('attendance', null)
+            ->has('checks', 2)->where('checks.0.result', 'accepted')->where('checks.1.result', 'accepted'));
+
+    $location = insideLocation($employee->defaultWorkplace);
+    $this->actingAs($employee->user)->postJson(route('attendance.store'), [
+        'type' => 'time_in', 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertCreated();
+    $this->withSession(['dtr.attendance_ticket' => $earlierTicket])->postJson(route('attendance.store'), [
+        'type' => 'time_out', 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertUnprocessable()->assertJsonValidationErrors(['code' => AccessCodeUseResult::Used->message()]);
+
+    $record = AttendanceRecord::sole();
+    expect($record->access_code_id)->toBe($code->id);
+    expect($code->fresh()->use_count)->toBe(1);
+    $this->actingAs($hr)->get(route('admin.access-codes.show', $code))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('accessCode.status', 'used')->has('checks', 2)
+            ->where('attendance.transaction', $record->transaction_number)
+            ->where('attendance.type', 'TIME-IN')->where('attendance.voided', false));
+
+    $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $employee->default_workplace_id]);
+    $this->actingAs($head)->get(route('admin.access-codes.show', $code))
+        ->assertInertia(fn (Assert $page) => $page->where('accessCode.status', 'used')->missing('attendance')->missing('checks'));
+});
 
 test('a cluster head cannot see or decide another workplace’s tickets or revoke its codes', function () {
     $employee = employeeAt();

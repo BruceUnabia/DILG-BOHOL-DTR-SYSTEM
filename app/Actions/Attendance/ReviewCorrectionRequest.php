@@ -14,6 +14,7 @@ use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
 use App\Models\Employee;
 use App\Models\User;
+use App\Services\Attendance\CorrectionSchedule;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -45,6 +46,7 @@ class ReviewCorrectionRequest
                 return $correction;
             }
 
+            CorrectionSchedule::validate($correction->employee, $correction);
             $resultingRecord = match ($correction->type) {
                 CorrectionType::MissingTimeIn => $this->addMissingTimeIn($correction),
                 CorrectionType::MissingTimeOut => $this->addMissingTimeOut($correction),
@@ -117,9 +119,6 @@ class ReviewCorrectionRequest
     {
         $proposedTimeIn = $this->requireTime($correction->proposed_time);
         $proposedTimeOut = $correction->proposed_end_time;
-        if ($proposedTimeOut !== null && $correction->employee->attendanceRole() === UserRole::FieldOfficer) {
-            $this->validateFieldOfficerPair($proposedTimeIn, $proposedTimeOut);
-        }
 
         $timeIn = $this->createCorrectionRecord($correction, AttendanceType::TimeIn, $proposedTimeIn);
 
@@ -150,19 +149,8 @@ class ReviewCorrectionRequest
     {
         $record = $this->requireRecord($correction);
         $effectiveAt = $this->requireTime($correction->proposed_time);
-        if ($correction->employee->attendanceRole() === UserRole::FieldOfficer) {
-            $isTimeIn = $record->type === AttendanceType::TimeIn;
-            $paired = $isTimeIn ? $record->timeOut : $record->pairedTimeIn;
-            if ($paired !== null && ! $paired->isVoided()) {
-                $this->validateFieldOfficerPair(
-                    $isTimeIn ? $effectiveAt : $paired->effective_at,
-                    $isTimeIn ? $paired->effective_at : $effectiveAt,
-                );
-            }
-
-            if (! $effectiveAt->isSameDay($record->effective_at)) {
-                $this->validateFieldOfficerSlot($correction->employee, $record->type, $effectiveAt);
-            }
+        if ($correction->employee->attendanceRole() === UserRole::FieldOfficer && ! $effectiveAt->isSameDay($record->effective_at)) {
+            $this->validateFieldOfficerSlot($correction->employee, $record->type, $effectiveAt);
         }
 
         $before = $record->effective_at->toIso8601String();
@@ -248,15 +236,6 @@ class ReviewCorrectionRequest
         return $record;
     }
 
-    private function validateFieldOfficerPair(CarbonInterface $arrival, CarbonInterface $departure): void
-    {
-        if (! $arrival->isSameDay($departure) || $departure->lt($arrival)) {
-            throw ValidationException::withMessages([
-                'correction' => 'Time-in and time-out must be in order on the same workday.',
-            ]);
-        }
-    }
-
     private function validateFieldOfficerSlot(Employee $employee, AttendanceType $type, CarbonInterface $effectiveAt): void
     {
         if ($employee->attendanceOn($effectiveAt)->where('type', $type)->exists()) {
@@ -301,5 +280,6 @@ class ReviewCorrectionRequest
         }
 
         $correction->setRawAttributes($current->getAttributes(), true);
+        $correction->setRelation('employee', $employee)->unsetRelation('attendanceRecord');
     }
 }

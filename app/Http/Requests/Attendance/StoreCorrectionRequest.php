@@ -26,9 +26,9 @@ class StoreCorrectionRequest extends FormRequest
 
         return [
             'type' => ['required', Rule::enum(CorrectionType::class)],
-            'attendance_record_id' => ['nullable', Rule::requiredIf(in_array($this->input('type'), $needsRecord, true)), 'integer'],
+            'attendance_record_id' => ['exclude_if:type,missing_time_in', 'nullable', Rule::requiredIf(in_array($this->input('type'), $needsRecord, true)), 'integer'],
             'proposed_time' => ['nullable', Rule::requiredIf(in_array($this->input('type'), $needsTime, true)), 'date', 'before_or_equal:now'],
-            'proposed_end_time' => ['nullable', 'date', 'after:proposed_time', 'before_or_equal:now'],
+            'proposed_end_time' => ['exclude_unless:type,missing_time_in', 'nullable', 'date', 'after:proposed_time', 'before_or_equal:now'],
             'proposed_details' => ['nullable', 'string', 'max:255'],
             'reason' => ['required', 'string', 'max:2000'],
         ];
@@ -37,7 +37,7 @@ class StoreCorrectionRequest extends FormRequest
     /** Resolve the referenced record while the employee is locked for submission. */
     public function validatedAttendanceRecord(Employee $employee): ?AttendanceRecord
     {
-        if ($this->input('attendance_record_id') === null) {
+        if ($this->correctionType() === CorrectionType::MissingTimeIn || $this->input('attendance_record_id') === null) {
             return null;
         }
 
@@ -64,6 +64,14 @@ class StoreCorrectionRequest extends FormRequest
 
         if ($record->correctionRequests()->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->exists()) {
             $errors['attendance_record_id'][] = 'There is already a pending request for this record.';
+        }
+
+        if ($this->correctionType() === CorrectionType::DuplicateAttendance) {
+            $paired = $record->type === AttendanceType::TimeIn ? $record->timeOut : $record->pairedTimeIn;
+            if ($paired?->correctionRequests()->where('type', CorrectionType::DuplicateAttendance)
+                ->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->exists()) {
+                $errors['attendance_record_id'][] = 'This shift has already been reported as a duplicate.';
+            }
         }
 
         if ($errors !== []) {

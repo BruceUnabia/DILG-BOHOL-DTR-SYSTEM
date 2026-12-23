@@ -94,7 +94,7 @@ class AccessCodeService
             'user_agent' => $request->userAgent(),
         ]);
 
-        if ($result === AccessCodeUseResult::Accepted) {
+        if ($scanned && $result === AccessCodeUseResult::Accepted) {
             $accessCode->increment('use_count', 1, ['last_used_at' => now()]);
         }
 

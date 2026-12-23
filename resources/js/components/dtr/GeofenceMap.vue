@@ -66,15 +66,20 @@ function render(): void {
             workplace.latitude,
             workplace.longitude,
         ];
-        bounds.push(center);
-
-        L.circle(center, {
+        const boundary = L.circle(center, {
             radius: workplace.geofence_radius_meters,
             color: '#2563eb',
             weight: 2,
             fillColor: '#3b82f6',
             fillOpacity: 0.08,
         }).addTo(layer!);
+
+        if (props.points.length === 0) {
+            const area = boundary.getBounds();
+            bounds.push(area.getSouthWest(), area.getNorthEast());
+        } else {
+            bounds.push(center);
+        }
 
         L.circleMarker(center, {
             radius: 6,

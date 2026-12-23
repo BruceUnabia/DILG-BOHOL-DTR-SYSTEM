@@ -11,6 +11,7 @@ use App\Http\Resources\AttendanceRecordResource;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Workplace;
+use App\Services\AuditMessage;
 use App\Services\GoogleDrive\DriveArchive;
 use App\Services\GoogleDrive\DriveException;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,7 +26,8 @@ class AttendanceRecordController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->validate([
-            'exception' => ['nullable', Rule::in(['all', 'missing_time_out', 'unverified', 'outside'])],
+            'date_basis' => ['nullable', Rule::in(['work', 'recorded'])],
+            'exception' => ['nullable', Rule::in(['all', 'duplicate', 'missing_time_out', 'unverified', 'outside'])],
             'search' => ['nullable', 'string', 'max:100'],
             'photo_status' => ['nullable', Rule::in(['has', 'none', 'awaiting_upload', 'uploading', 'failed', 'uploaded', 'recovery', 'drive', 'issues'])],
             'type' => ['nullable', Rule::enum(AttendanceType::class)],
@@ -38,7 +40,7 @@ class AttendanceRecordController extends Controller
 
         $exception = $filters['exception'] ?? null;
         $records = $this->filteredQuery($filters)
-            ->with(['employee', 'workplace', 'photo'])
+            ->with(['employee.defaultWorkplace:id,name', 'workplace', 'photo'])
             ->when($filters['photo_status'] ?? null, function (Builder $query, string $status): void {
                 if ($status === 'none') {
                     $query->whereDoesntHave('photo', fn (Builder $photos) => $photos->captures());
@@ -66,6 +68,17 @@ class AttendanceRecordController extends Controller
                                 ->where('effective_at', '<', today()));
                         }
 
+                        if ($exception === 'duplicate') {
+                            $query->whereExists(AttendanceRecord::query()->from('attendance_records as other')
+                                ->selectRaw('1')->whereNull('other.voided_at')
+                                ->whereColumn('other.employee_id', 'attendance_records.employee_id')
+                                ->whereColumn('other.type', 'attendance_records.type')
+                                ->whereColumn('other.effective_at', 'attendance_records.effective_at')
+                                ->whereColumn('other.id', '!=', 'attendance_records.id'));
+
+                            return;
+                        }
+
                         if ($exception !== 'missing_time_out') {
                             $query->orWhere(fn (Builder $location) => $location
                                 ->where('source', AttendanceSource::Scan)
@@ -85,7 +98,7 @@ class AttendanceRecordController extends Controller
         return Inertia::render('admin/attendance/Index', [
             'records' => AttendanceRecordResource::collection($records),
             'filters' => $filters,
-            'workplaces' => $this->workplaces($request)->orderBy('name')->get(['id', 'name']),
+            'workplaces' => fn () => $this->workplaces($request)->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -93,7 +106,7 @@ class AttendanceRecordController extends Controller
     {
         $user = request()->user();
         abort_unless($user->canAccessWorkplace($attendanceRecord->workplace_id), 404);
-        $attendanceRecord->load(['employee', 'workplace', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests', 'photo']);
+        $attendanceRecord->load(['employee.defaultWorkplace:id,name', 'workplace', 'device', 'accessCode', 'pairedTimeIn', 'timeOut', 'correctionRequests', 'photo']);
         $paired = $attendanceRecord->pairedTimeIn ?? $attendanceRecord->timeOut;
 
         return Inertia::render('admin/attendance/Show', [
@@ -117,6 +130,7 @@ class AttendanceRecordController extends Controller
                 ->map(fn (AuditLog $log) => [
                     'id' => $log->id,
                     'action' => $log->action,
+                    'message' => AuditMessage::describe($log->setRelation('auditable', $attendanceRecord)),
                     'user' => $log->user?->name,
                     'old_values' => $log->old_values,
                     'new_values' => $log->new_values,
@@ -157,6 +171,7 @@ class AttendanceRecordController extends Controller
             'geofence_status' => ['nullable', Rule::enum(GeofenceStatus::class)],
         ]);
 
+        $filters['date_basis'] = 'recorded';
         $filters['date_from'] ??= today()->subDays(6)->toDateString();
         $filters['date_to'] ??= today()->toDateString();
 
@@ -165,7 +180,7 @@ class AttendanceRecordController extends Controller
             'records' => AttendanceRecordResource::collection(
                 $this->filteredQuery($filters)
                     ->whereNotNull('latitude')
-                    ->with(['employee', 'workplace'])
+                    ->with(['employee.defaultWorkplace:id,name', 'workplace'])
                     ->latest('recorded_at')
                     ->limit(500)
                     ->get(),
@@ -180,6 +195,7 @@ class AttendanceRecordController extends Controller
      */
     private function filteredQuery(array $filters): Builder
     {
+        $dateColumn = ($filters['date_basis'] ?? 'work') === 'recorded' ? 'recorded_at' : 'effective_at';
         $user = request()->user();
 
         return AttendanceRecord::query()
@@ -196,8 +212,8 @@ class AttendanceRecordController extends Controller
             ->when($filters['geofence_status'] ?? null, fn (Builder $query, string $status) => $query->where('geofence_status', $status))
             ->when($filters['location_source'] ?? null, fn (Builder $query, string $source) => $query->where('location_source', $source))
             ->when($filters['workplace_id'] ?? null, fn (Builder $query, int|string $id) => $query->where('workplace_id', $id))
-            ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '>=', $date))
-            ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '<=', $date));
+            ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate($dateColumn, '>=', $date))
+            ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDate($dateColumn, '<=', $date));
     }
 
     /** @return Builder<Workplace> */

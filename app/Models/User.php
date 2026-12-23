@@ -69,6 +69,15 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::updating(function (User $user): void {
+            if ($user->isDirty('is_active') && ! $user->is_active) {
+                $user->setRememberToken(null);
+            }
+        });
+    }
+
     /**
      * @return HasOne<Employee, $this>
      */

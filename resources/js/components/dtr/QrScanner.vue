@@ -8,7 +8,7 @@ const elementId = `qr-reader-${useId()}`.replace(/[^a-zA-Z0-9-]/g, '');
 const error = ref<string | null>(null);
 const starting = ref(true);
 let scanner: Html5Qrcode | null = null;
-let scannerStart: Promise<null> | null = null;
+let scannerStart: Promise<void> | null = null;
 let scannerStop: Promise<void> | null = null;
 let closed = false;
 let handled = false;
@@ -37,23 +37,43 @@ onMounted(async () => {
 
     scanner = new Html5Qrcode(elementId, false);
 
+    const reader = document.getElementById(elementId);
     try {
-        scannerStart = scanner.start(
-            { facingMode: 'environment' },
-            { fps: 10, qrbox: { width: 240, height: 240 } },
-            async (decodedText) => {
-                if (handled || closed) {
-                    return;
-                }
+        scannerStart = scanner
+            .start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: { width: 240, height: 240 } },
+                async (decodedText) => {
+                    if (handled || closed) {
+                        return;
+                    }
 
-                handled = true;
-                await stopScanner();
-                if (!closed) {
-                    emit('decoded', decodedText);
-                }
-            },
-            undefined,
-        );
+                    handled = true;
+                    await stopScanner();
+                    if (!closed) {
+                        emit('decoded', decodedText);
+                    }
+                },
+                undefined,
+            )
+            .then(async () => {
+                // The library resolves start() before the browser finishes video.play().
+                const video = reader?.querySelector('video');
+                if (
+                    !video ||
+                    video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
+                )
+                    return;
+                await new Promise<void>((resolve) => {
+                    const timer = window.setTimeout(finish, 1500);
+                    function finish(): void {
+                        window.clearTimeout(timer);
+                        video?.removeEventListener('playing', finish);
+                        resolve();
+                    }
+                    video.addEventListener('playing', finish, { once: true });
+                });
+            });
         await scannerStart;
     } catch (exception) {
         error.value =
@@ -64,6 +84,17 @@ onMounted(async () => {
         starting.value = false;
     }
 });
+
+async function shutdown(): Promise<void> {
+    closed = true;
+    // Keep the preview mounted through playback startup, without blocking on a permission prompt.
+    await Promise.race([
+        stopScanner(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
+    ]);
+}
+
+defineExpose({ shutdown });
 
 onBeforeUnmount(() => {
     closed = true;

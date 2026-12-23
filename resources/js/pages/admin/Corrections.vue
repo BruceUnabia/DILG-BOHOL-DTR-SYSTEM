@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ChevronDown } from '@lucide/vue';
 import { reactive, ref, watch } from 'vue';
@@ -192,13 +193,10 @@ const auth = usePage().props.auth;
                                 getInitials(request.employee?.full_name)
                             }}</span
                         >
-                        <span class="min-w-0 font-semibold wrap-anywhere"
-                            >{{ request.employee?.full_name ?? 'Employee'
-                            }}<span
-                                class="block text-xs font-normal text-muted-foreground"
-                                >{{ request.employee?.employee_code }}</span
-                            ></span
-                        >
+                        <EmployeeIdentity
+                            :name="request.employee?.full_name ?? 'Employee'"
+                            :office="request.employee?.assigned_office"
+                        />
                     </span>
                     <span
                         class="col-start-1 text-muted-foreground lg:col-auto lg:text-foreground"

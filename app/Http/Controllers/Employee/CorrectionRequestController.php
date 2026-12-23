@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Employee;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\StoreCorrectionRequest;
 use App\Http\Resources\AttendanceRecordResource;
 use App\Http\Resources\CorrectionRequestResource;
 use App\Models\Employee;
+use App\Services\Attendance\CorrectionSchedule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,13 +31,14 @@ class CorrectionRequestController extends Controller
             'records' => AttendanceRecordResource::collection(
                 $employee->attendanceRecords()
                     ->notVoided()
-                    ->with(['workplace', 'timeOut'])
+                    ->with(['workplace', 'timeOut', 'latestCorrectionRequest'])
                     ->where(fn (Builder $query) => $query
                         ->where('recorded_at', '>=', now()->subDays(45))
                         ->orWhereKey($selectedRecordId))
                     ->latest('recorded_at')
                     ->get(),
             ),
+            'isFieldOfficer' => $employee->attendanceRole() === UserRole::FieldOfficer,
             'selectedRecordId' => $selectedRecordId ?: null,
             'prefillMissingTimeOut' => $request->input('type') === 'missing_time_out',
         ]);
@@ -49,20 +52,27 @@ class CorrectionRequestController extends Controller
             $lockedEmployee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
             $record = $request->validatedAttendanceRecord($lockedEmployee);
 
-            $lockedEmployee->correctionRequests()->create([
+            $correction = $lockedEmployee->correctionRequests()->make([
                 'attendance_record_id' => $record?->id,
                 'type' => $request->correctionType(),
                 'reason' => $request->string('reason')->toString(),
                 'proposed_time' => $request->date('proposed_time'),
-                'proposed_end_time' => $request->date('proposed_end_time'),
+                'proposed_end_time' => $request->validated('proposed_end_time') ? $request->date('proposed_end_time') : null,
                 'proposed_details' => $request->input('proposed_details'),
                 'original_values' => $record?->only([
                     'transaction_number', 'type', 'recorded_at', 'effective_at', 'geofence_status', 'voided_at',
                 ]),
             ]);
+            $correction->setRelation('attendanceRecord', $record);
+            CorrectionSchedule::validate($lockedEmployee, $correction);
+            $correction->save();
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Correction request submitted.')]);
+
+        if ($employee->attendanceRole() === UserRole::Opd && $request->input('type') === 'missing_time_out') {
+            return to_route('dashboard');
+        }
 
         return to_route('corrections.index');
     }

@@ -24,10 +24,12 @@ class DashboardController extends Controller
         $user = $request->user();
         $attendance = AttendanceRecord::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('workplace_id', $user->workplace_id));
         $employees = Employee::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('default_workplace_id', $user->workplace_id));
-        $today = (clone $attendance)->notVoided()->whereDate('recorded_at', today());
+        $serverTime = now();
+        $today = (clone $attendance)->notVoided()->whereDate('recorded_at', $serverTime);
         $reviewStatus = $user->isHumanResources() ? RequestStatus::Endorsed : RequestStatus::Pending;
 
         return Inertia::render('admin/Dashboard', [
+            'serverTime' => $serverTime->toIso8601String(),
             'stats' => [
                 'pendingAccessCodes' => $user->isHumanResources() ? AccessCodeRequest::where('status', RequestStatus::Pending)->count() : null,
                 'totalEmployees' => (clone $employees)->where('is_active', true)->count(),
@@ -46,7 +48,7 @@ class DashboardController extends Controller
             ],
             'recentRecords' => AttendanceRecordResource::collection(
                 $attendance
-                    ->with(['employee', 'workplace'])
+                    ->with(['employee.defaultWorkplace:id,name', 'workplace'])
                     ->latest('recorded_at')
                     ->latest('id')
                     ->limit(10)

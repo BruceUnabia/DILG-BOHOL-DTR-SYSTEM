@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\AccessCodeRequest;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
+use App\Models\Employee;
 use App\Models\OutsideWorkRecord;
 use App\Models\User;
 use App\Models\Workplace;
+use App\Services\AuditMessage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -52,16 +55,21 @@ class AuditLogController extends Controller
                 ->where('action', '!=', 'dtr.exported');
         }
 
+        $logs = $query->with('user:id,name')->latest('id')->paginate(50)->withQueryString();
+        $employeeSubjects = [AccessCodeRequest::class, AttendanceRecord::class, CorrectionRequest::class, OutsideWorkRecord::class];
+        $logs->getCollection()->whereIn('auditable_type', $employeeSubjects)->load('auditable.employee:id,full_name');
+        $logs->getCollection()->whereIn('auditable_type', [Employee::class, User::class, Workplace::class])->load('auditable');
+
         return Inertia::render('admin/AuditLogs', [
             'filters' => $hr ? $filters : null,
             'actors' => $hr ? User::query()->whereIn('id', AuditLog::query()->select('user_id'))->orderBy('name')->get(['id', 'name']) : [],
             'workplaces' => $hr ? Workplace::query()->orderBy('name')->get(['id', 'name']) : [],
-            'actions' => $hr ? AuditLog::query()->distinct()->orderBy('action')->pluck('action') : [],
-            'logs' => $query->with('user:id,name')
-                ->latest('id')->paginate(50)->withQueryString()
+            'actions' => $hr ? AuditLog::query()->distinct()->orderBy('action')->pluck('action')->mapWithKeys(fn (string $action) => [$action => AuditMessage::label($action)])->sort() : [],
+            'logs' => $logs
                 ->through(fn (AuditLog $log) => [
                     'id' => $log->id,
                     'action' => $log->action,
+                    'message' => AuditMessage::describe($log),
                     'user' => $log->user?->name,
                     'subject' => $log->auditable_type ? class_basename($log->auditable_type).' #'.$log->auditable_id : null,
                     'old_values' => $log->old_values,

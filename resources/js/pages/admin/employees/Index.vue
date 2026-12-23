@@ -398,7 +398,7 @@ const tabClass =
                 >
                     <span>Account</span>
                     <span>{{ isStaff ? 'Role' : 'Position' }}</span>
-                    <span>Workplace</span>
+                    <span>{{ isStaff ? 'Workplace' : 'Employee code' }}</span>
                     <span>Status</span>
                     <span class="text-right">Actions</span>
                 </div>
@@ -440,10 +440,10 @@ const tabClass =
                                     >{{ account.name }}</Link
                                 >
                                 <p
-                                    v-if="account.code"
-                                    class="mt-0.5 text-xs font-medium text-muted-foreground"
+                                    v-if="!isStaff"
+                                    class="mt-0.5 text-xs wrap-anywhere text-muted-foreground"
                                 >
-                                    {{ account.code }}
+                                    {{ account.workplace ?? 'Unassigned' }}
                                 </p>
                                 <p
                                     v-if="account.email"
@@ -471,15 +471,22 @@ const tabClass =
                         <div class="min-w-0">
                             <span
                                 class="mb-1 block text-xs text-muted-foreground xl:sr-only"
-                                >Workplace</span
+                                >{{
+                                    isStaff ? 'Workplace' : 'Employee code'
+                                }}</span
                             >
                             <p
                                 :class="{
-                                    'text-muted-foreground': !account.workplace,
+                                    'text-muted-foreground':
+                                        isStaff && !account.workplace,
                                 }"
                                 class="break-words"
                             >
-                                {{ account.workplace ?? 'Unassigned' }}
+                                {{
+                                    isStaff
+                                        ? (account.workplace ?? 'Unassigned')
+                                        : account.code
+                                }}
                             </p>
                         </div>
                         <div class="self-center">

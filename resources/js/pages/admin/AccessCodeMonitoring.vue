@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     ArrowDown,
     ArrowUp,
-    ArrowUpDown,
     ChevronRight,
     Search,
     SlidersHorizontal,
@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useAutoFilters } from '@/composables/useAutoFilters';
-import { formatDateTime, formatShortDate } from '@/lib/dtr';
+import { formatDateTime, formatShortDate, formatTime } from '@/lib/dtr';
 import { index, show } from '@/routes/admin/access-code-monitoring';
 import { photo, show as attendance } from '@/routes/admin/attendance';
 import { show as employeeReport } from '@/routes/admin/employee-monitoring';
@@ -38,9 +38,9 @@ defineOptions({
     },
 });
 const tabs = {
-    history: 'Request history',
-    employees: 'By employee',
-    workplaces: 'By workplace',
+    history: 'Requests',
+    employees: 'Employees',
+    workplaces: 'Workplaces',
 };
 const labels = {
     total: 'Requests',
@@ -62,7 +62,7 @@ const tones = {
 } as const;
 const outcomes = {
     recorded: 'Attendance recorded',
-    no_punch: 'Redeemed without a punch',
+    no_punch: 'Used without attendance',
     unused: 'Unused issued code',
 };
 type Tab = keyof typeof tabs;
@@ -72,6 +72,7 @@ type Ticket = {
     employee_id: number;
     full_name: string;
     employee_code: string;
+    assigned_office: string | null;
     avatar: string | null;
     workplace: string;
     created_at: string;
@@ -82,6 +83,7 @@ type Group = Counts & {
     employee_id?: number;
     workplace_id?: number;
     employee_code?: string;
+    assigned_office?: string | null;
     full_name?: string;
     workplace?: string;
 };
@@ -131,19 +133,33 @@ const props = defineProps<{
 const hr = usePage().props.auth.isHumanResources;
 const form = reactive({ ...props.filters, search: props.filters.search ?? '' });
 const expanded = ref(false);
+const compactMetrics = ['total', 'pending', 'active', 'used'] as const;
+const showAll = ref(
+    ['issued', 'expired', 'revoked', 'rejected'].includes(form.sort),
+);
 const period = ref(
     props.periods.find(
         (p) => p.from === form.date_from && p.to === form.date_to,
     )?.label ?? 'Custom',
 );
-const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
-    requireDates: true,
-    only: ['filters', 'results', 'summary', 'statusTotals', 'detail'],
-});
+const { busy, error } = useAutoFilters(
+    index.url(),
+    () => ({ ...form, search: form.search.trim() }),
+    {
+        requireDates: true,
+        only: ['filters', 'results', 'summary', 'statusTotals', 'detail'],
+    },
+);
 const totals = computed(() => props.statusTotals ?? props.summary);
 const extraFilters = computed(
     () =>
         [
+            {
+                key: 'workplace_id',
+                label: props.workplaces.find(
+                    (place) => place.id === Number(form.workplace_id),
+                )?.name,
+            },
             {
                 key: 'employee_id',
                 label: props.employees.find(
@@ -162,23 +178,51 @@ const extraFilters = computed(
 const selectedExtras = computed(() =>
     extraFilters.value.filter((item) => item.label),
 );
+const hasFilters = computed(() =>
+    Boolean(
+        form.search ||
+        form.status ||
+        selectedExtras.value.length ||
+        period.value !== 'This month' ||
+        error.value,
+    ),
+);
 const resetUrl = computed(() => index({ query: { tab: form.tab } }));
 const historyColumns = {
     full_name: 'Employee',
-    workplace: 'Workplace',
+    workplace: 'Requested site',
     created_at: 'Requested',
     reviewer: 'Reviewed by',
     code_status: 'Status',
 };
+const metrics = computed(() =>
+    showAll.value
+        ? (Object.keys(labels) as (keyof typeof labels)[])
+        : compactMetrics,
+);
 const columns = computed<Record<string, string>>(() => {
-    if (props.filters.tab === 'history') return historyColumns;
-    if (props.filters.tab === 'employees')
-        return { full_name: 'Employee', ...labels };
-    return { workplace: 'Workplace', requesters: 'Employees', ...labels };
+    if (props.filters.tab === 'history') {
+        return {
+            full_name: 'Employee',
+            reviewer: 'Reviewed by',
+            created_at: 'Requested',
+            code_status: 'Status',
+        };
+    }
+    const grouped: Record<string, string> =
+        props.filters.tab === 'employees'
+            ? { full_name: 'Employee' }
+            : { workplace: 'Workplace', requesters: 'Employees' };
+    for (const key of metrics.value) grouped[key] = labels[key];
+    return grouped;
 });
-const metrics = computed(() => Object.keys(labels) as (keyof typeof labels)[]);
+function requestLink(id: number) {
+    return show(id, {
+        query: { ...props.filters, page: props.results.current_page },
+    });
+}
 const control =
-    'h-9 min-w-0 w-full rounded-md border bg-background px-2 font-normal';
+    'h-10 min-w-0 w-full rounded-md border border-input bg-background px-2 font-normal shadow-xs focus-visible:ring-2 focus-visible:ring-ring';
 function setPeriod(): void {
     const dates = props.periods.find((p) => p.label === period.value);
     if (dates) {
@@ -243,25 +287,42 @@ function closeDetail(open: boolean): void {
 <template>
     <div class="min-w-0 space-y-5 p-4 md:p-6">
         <Head title="Access Code Monitoring" />
-        <header class="space-y-1">
-            <h1 class="text-2xl font-semibold tracking-tight">
+        <header
+            class="flex min-h-10 flex-wrap items-center justify-between gap-2"
+        >
+            <h1 class="text-xl font-semibold tracking-tight">
                 Access Code Monitoring
             </h1>
-            <p class="text-sm text-muted-foreground">
-                Filter temporary codes by request date and original workplace.
-            </p>
+            <Button
+                type="button"
+                variant="outline"
+                class="h-10 cursor-pointer max-sm:w-10"
+                title="Clear filters"
+                :disabled="!hasFilters"
+                @click="
+                    router.visit(resetUrl, {
+                        preserveScroll: true,
+                        replace: true,
+                    })
+                "
+            >
+                <RotateCcw aria-hidden="true" /><span class="max-sm:sr-only"
+                    >Clear filters</span
+                >
+            </Button>
         </header>
         <section
             aria-label="Request filters"
-            class="grid grid-cols-1 gap-3 rounded-xl border bg-card p-4 text-sm font-medium [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5"
+            class="grid min-w-0 grid-cols-1 gap-3 rounded-xl border bg-card p-4 text-sm font-medium [&_label]:grid [&_label]:min-w-0 [&_label]:grid-cols-1 [&_label]:gap-1.5"
         >
             <div
-                class="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(9rem,0.75fr)_auto]"
+                class="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
             >
                 <label class="col-span-full sm:col-auto"
-                    >Search requests
+                    >Search
                     <span class="relative">
                         <Search
+                            aria-hidden="true"
                             class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                         />
                         <Input
@@ -269,25 +330,31 @@ function closeDetail(open: boolean): void {
                             name="search"
                             type="search"
                             maxlength="100"
-                            placeholder="Name, employee ID or #request"
-                            class="pl-9 font-normal"
+                            placeholder="Name, code or request #"
+                            aria-label="Search by name, employee code or request number"
+                            class="h-10 pl-9 font-normal"
                         />
                     </span>
                 </label>
                 <label
-                    >Workplace
+                    >Status
                     <select
-                        name="workplace_id"
-                        v-model="form.workplace_id"
+                        name="status"
+                        v-model="form.status"
                         :class="control"
                     >
-                        <option :value="undefined">All workplaces</option>
+                        <option :value="undefined">
+                            All ({{ totals.total }})
+                        </option>
                         <option
-                            v-for="place in workplaces"
-                            :key="place.id"
-                            :value="place.id"
+                            v-for="(_, key) in tones"
+                            :key="key"
+                            :value="key"
                         >
-                            {{ place.name }}
+                            {{ labels[key] }} ({{ totals[key] }})
+                        </option>
+                        <option value="issued">
+                            Issued ({{ totals.issued }})
                         </option>
                     </select>
                 </label>
@@ -305,31 +372,23 @@ function closeDetail(open: boolean): void {
                         <option>Custom</option>
                     </select>
                 </label>
-                <div
-                    class="col-span-full flex flex-wrap items-center justify-between gap-1 sm:col-auto"
+                <Button
+                    type="button"
+                    variant="outline"
+                    class="col-span-full h-10 cursor-pointer text-primary sm:col-auto"
+                    aria-controls="extra-filters"
+                    :aria-expanded="expanded"
+                    @click="expanded = !expanded"
                 >
-                    <Button
-                        type="button"
-                        variant="outline"
-                        aria-controls="extra-filters"
-                        :aria-expanded="expanded"
-                        @click="expanded = !expanded"
+                    <SlidersHorizontal aria-hidden="true" />{{
+                        expanded ? 'Fewer filters' : 'More filters'
+                    }}
+                    <span
+                        v-if="selectedExtras.length"
+                        class="rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
+                        >{{ selectedExtras.length }}</span
                     >
-                        <SlidersHorizontal />{{
-                            expanded ? 'Fewer filters' : 'More filters'
-                        }}
-                        <span
-                            v-if="selectedExtras.length"
-                            class="rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
-                            >{{ selectedExtras.length }}</span
-                        >
-                    </Button>
-                    <Button variant="ghost" as-child
-                        ><Link :href="resetUrl" preserve-scroll replace
-                            ><RotateCcw />Reset</Link
-                        ></Button
-                    >
-                </div>
+                </Button>
             </div>
             <div v-if="period === 'Custom'" class="grid gap-3 sm:grid-cols-2">
                 <label
@@ -351,8 +410,25 @@ function closeDetail(open: boolean): void {
             <div
                 v-show="expanded"
                 id="extra-filters"
-                class="grid gap-3 border-t pt-3 sm:grid-cols-3"
+                class="grid gap-3 border-t pt-3 sm:grid-cols-2 xl:grid-cols-4"
             >
+                <label
+                    >Requested site
+                    <select
+                        name="workplace_id"
+                        v-model="form.workplace_id"
+                        :class="control"
+                    >
+                        <option :value="undefined">All workplaces</option>
+                        <option
+                            v-for="place in workplaces"
+                            :key="place.id"
+                            :value="place.id"
+                        >
+                            {{ place.name }}
+                        </option>
+                    </select>
+                </label>
                 <label
                     >Employee
                     <select
@@ -406,7 +482,7 @@ function closeDetail(open: boolean): void {
                 </label>
                 <div
                     v-if="filters.tab === 'history'"
-                    class="flex items-end gap-2 sm:col-span-full lg:hidden"
+                    class="flex items-end gap-2 sm:col-span-full sm:max-w-md"
                 >
                     <label class="flex-1"
                         >Sort by
@@ -463,48 +539,9 @@ function closeDetail(open: boolean): void {
                 {{ error }}
             </p>
         </section>
-        <section aria-label="Filter by status" class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold">Filter by status</h2>
-                <span class="text-xs text-muted-foreground">
-                    {{ formatShortDate(filters.date_from) }} –
-                    {{ formatShortDate(filters.date_to) }}
-                </span>
-            </div>
-            <div class="grid grid-cols-4 gap-1.5 lg:grid-cols-8">
-                <button
-                    v-for="key in metrics"
-                    :key="key"
-                    type="button"
-                    :aria-pressed="(form.status ?? 'total') === key"
-                    :title="
-                        key === 'issued'
-                            ? 'Active, used, expired and revoked codes'
-                            : undefined
-                    "
-                    @click="
-                        form.status =
-                            key === 'total' || key === form.status
-                                ? undefined
-                                : key
-                    "
-                    class="flex flex-col items-center gap-1 rounded-lg border bg-card px-1 py-2.5 text-sm transition-colors hover:border-primary/50 hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                >
-                    <span class="text-xs font-medium">{{
-                        key === 'total' ? 'All' : labels[key]
-                    }}</span>
-                    <strong class="text-xl leading-tight tabular-nums">{{
-                        totals[key]
-                    }}</strong>
-                </button>
-            </div>
-            <p class="text-xs text-muted-foreground">
-                Issued includes active, used, expired and revoked codes.
-            </p>
-        </section>
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b">
+        <div class="flex flex-wrap items-center justify-between gap-2">
             <nav
-                class="flex gap-x-3 text-xs font-medium min-[380px]:gap-x-4 min-[380px]:text-sm"
+                class="flex max-w-full rounded-lg border bg-muted p-1 text-xs font-medium sm:text-sm"
                 aria-label="Monitoring views"
             >
                 <Link
@@ -513,47 +550,53 @@ function closeDetail(open: boolean): void {
                     :href="viewTab(key)"
                     preserve-scroll
                     :aria-current="filters.tab === key ? 'page' : undefined"
-                    class="border-b-2 border-transparent py-3 text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-primary"
+                    class="rounded-md px-2 py-2 text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-primary aria-[current=page]:shadow-sm sm:px-4"
                 >
                     {{ label }}
                 </Link>
             </nav>
-            <p
-                role="status"
-                class="flex items-center gap-2 pb-2 text-sm text-muted-foreground sm:py-2"
-            >
-                <template v-if="busy"
-                    ><LoaderCircle class="size-4 animate-spin" />Updating
-                    results…</template
+            <div class="flex flex-wrap items-center gap-3">
+                <p
+                    role="status"
+                    class="flex items-center gap-2 text-sm text-muted-foreground tabular-nums"
                 >
-                <template v-else
-                    >{{ summary.total }}
-                    {{ summary.total === 1 ? 'request' : 'requests' }} ·
+                    <LoaderCircle
+                        v-if="busy"
+                        aria-label="Updating results"
+                        class="size-4 animate-spin"
+                    />
+                    {{ summary.total }}
+                    {{ summary.total === 1 ? 'request' : 'requests' }} &middot;
                     {{ summary.requesters }}
-                    {{
-                        summary.requesters === 1 ? 'employee' : 'employees'
-                    }}</template
+                    {{ summary.requesters === 1 ? 'employee' : 'employees' }}
+                </p>
+                <Button
+                    v-if="filters.tab !== 'history'"
+                    variant="outline"
+                    size="sm"
+                    :aria-pressed="showAll"
+                    @click="showAll = !showAll"
                 >
-            </p>
+                    {{ showAll ? 'Fewer columns' : 'All columns' }}
+                </Button>
+            </div>
         </div>
         <div
             v-if="results.total"
-            :class="
-                filters.tab === 'history'
-                    ? 'lg:overflow-x-auto lg:rounded-xl lg:border'
-                    : 'overflow-x-auto rounded-xl border'
-            "
+            class="overflow-x-auto rounded-xl border bg-card"
             :aria-busy="busy"
             role="region"
             tabindex="0"
             aria-label="Access code records"
         >
             <table
-                class="w-full text-left text-sm tabular-nums"
+                class="w-full text-left text-sm wrap-anywhere tabular-nums"
                 :class="
                     filters.tab === 'history'
-                        ? 'block lg:table lg:min-w-[860px]'
-                        : 'min-w-[860px]'
+                        ? 'block lg:table lg:table-fixed'
+                        : showAll
+                          ? 'min-w-[68rem] table-fixed'
+                          : 'min-w-[42rem] table-fixed'
                 "
             >
                 <thead
@@ -577,39 +620,44 @@ function closeDetail(open: boolean): void {
                             "
                             :class="
                                 key === Object.keys(columns)[0]
-                                    ? 'sticky left-0 z-10 border-r bg-muted'
+                                    ? 'sticky left-0 z-10 w-40 bg-muted sm:w-56'
                                     : ''
                             "
                         >
                             <Link
                                 :href="sort(String(key))"
                                 preserve-scroll
-                                class="flex min-h-12 items-center gap-1 px-3 hover:text-primary"
+                                class="flex min-h-11 items-center gap-1 px-3 hover:text-primary"
+                                :class="{
+                                    'justify-center':
+                                        filters.tab !== 'history' &&
+                                        key !== Object.keys(columns)[0],
+                                }"
                             >
                                 {{ title
                                 }}<component
+                                    v-if="filters.sort === key"
                                     :is="
-                                        filters.sort !== key
-                                            ? ArrowUpDown
-                                            : filters.direction === 'asc'
-                                              ? ArrowUp
-                                              : ArrowDown
+                                        filters.direction === 'asc'
+                                            ? ArrowUp
+                                            : ArrowDown
                                     "
                                     class="size-3.5 shrink-0"
+                                    aria-hidden="true"
                                 />
                             </Link>
                         </th>
-                        <th v-if="filters.tab === 'history'" class="px-3">
-                            Attendance
+                        <th
+                            v-if="filters.tab === 'history'"
+                            class="w-24 px-3 text-right"
+                        >
+                            Details
                         </th>
                     </tr>
                 </thead>
                 <tbody
-                    :class="
-                        filters.tab === 'history'
-                            ? 'grid gap-3 lg:table-row-group lg:divide-y'
-                            : 'divide-y'
-                    "
+                    class="divide-y"
+                    :class="{ 'max-lg:block': filters.tab === 'history' }"
                 >
                     <tr
                         v-for="row in results.data"
@@ -621,89 +669,94 @@ function closeDetail(open: boolean): void {
                         class="group hover:bg-muted/40 lg:[&>td]:p-3"
                         :class="
                             'id' in row
-                                ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-xl border bg-card p-3 lg:table-row lg:border-0 lg:bg-transparent'
+                                ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3 lg:table-row'
                                 : '[&>td]:p-3'
                         "
                     >
                         <template v-if="'id' in row">
                             <th
                                 scope="row"
-                                class="min-w-0 font-normal lg:sticky lg:left-0 lg:border-r lg:bg-background lg:px-3 lg:py-3 lg:group-hover:bg-muted"
+                                class="min-w-0 font-normal lg:px-3 lg:py-3"
                             >
-                                <div class="flex items-center gap-2 lg:w-52">
+                                <div class="flex items-center gap-2 lg:w-full">
                                     <RequesterAvatar
                                         :src="row.avatar"
                                         :name="row.full_name"
                                     />
                                     <Link
-                                        :href="
-                                            show(row.id, {
-                                                query: {
-                                                    ...filters,
-                                                    page: results.current_page,
-                                                },
-                                            })
-                                        "
+                                        :href="requestLink(row.id)"
                                         preserve-scroll
-                                        class="min-w-0 text-primary hover:underline"
+                                        class="min-w-0 wrap-anywhere hover:underline"
                                     >
-                                        <strong class="block wrap-anywhere">{{
-                                            row.full_name
-                                        }}</strong
-                                        ><span
-                                            class="text-xs text-muted-foreground"
-                                            >{{ row.employee_code }} · #{{
-                                                row.id
-                                            }}</span
+                                        <EmployeeIdentity
+                                            :name="row.full_name"
+                                            :office="row.assigned_office"
+                                        />
+                                        <span
+                                            v-if="
+                                                row.workplace !==
+                                                row.assigned_office
+                                            "
+                                            class="block text-xs text-muted-foreground"
+                                            >Requested at
+                                            {{ row.workplace }}</span
                                         >
                                     </Link>
                                 </div>
                             </th>
-                            <td class="col-span-full pt-1 lg:pt-0">
-                                {{ row.workplace }}
+                            <td class="hidden lg:table-cell">
+                                {{ row.reviewer ?? '\u2014' }}
+                            </td>
+                            <td class="text-sm">
+                                <time
+                                    :datetime="row.created_at"
+                                    :title="formatDateTime(row.created_at)"
+                                    >{{ formatShortDate(row.created_at) }}</time
+                                >
+                                <span
+                                    class="block text-xs text-muted-foreground"
+                                    >{{ formatTime(row.created_at) }} &middot;
+                                    #{{ row.id }}</span
+                                >
                             </td>
                             <td
-                                class="col-span-full text-muted-foreground lg:text-foreground"
+                                class="max-lg:col-start-2 max-lg:row-start-1 max-lg:text-right"
                             >
-                                {{ formatDateTime(row.created_at) }}
-                            </td>
-                            <td
-                                class="col-span-full text-muted-foreground lg:text-foreground"
-                            >
-                                <span class="lg:hidden">{{
-                                    row.reviewer
-                                        ? 'Reviewed by ' + row.reviewer
-                                        : 'No reviewer yet'
-                                }}</span>
-                                <span class="hidden lg:inline">{{
-                                    row.reviewer ?? '—'
-                                }}</span>
-                            </td>
-                            <td class="col-start-2 row-start-1">
                                 <StatusBadge
                                     :tone="tones[row.code_status]"
                                     :label="labels[row.code_status]"
                                 />
-                            </td>
-                            <td class="col-span-full">
                                 <Link
                                     v-if="row.punch_id"
                                     :href="attendance(row.punch_id)"
-                                    class="text-primary underline"
-                                    >View punch</Link
-                                ><span
-                                    v-else
-                                    :class="
-                                        row.code_status === 'used'
-                                            ? 'text-amber-800 dark:text-amber-300'
-                                            : 'hidden text-muted-foreground lg:inline'
-                                    "
-                                    >{{
-                                        row.code_status === 'used'
-                                            ? 'Redeemed without punch'
-                                            : '—'
-                                    }}</span
+                                    class="mt-1 block text-xs text-primary underline underline-offset-2"
+                                    >Attendance</Link
                                 >
+                                <span
+                                    v-else-if="row.code_status === 'used'"
+                                    class="mt-1 block text-xs text-amber-800 dark:text-amber-300"
+                                    >No linked entry</span
+                                >
+                            </td>
+                            <td class="text-right">
+                                <Button
+                                    as-child
+                                    size="sm"
+                                    variant="outline"
+                                    class="text-primary"
+                                >
+                                    <Link
+                                        :href="requestLink(row.id)"
+                                        preserve-scroll
+                                        :aria-label="
+                                            'View request #' +
+                                            row.id +
+                                            ' for ' +
+                                            row.full_name
+                                        "
+                                        >View<ChevronRight aria-hidden="true"
+                                    /></Link>
+                                </Button>
                             </td>
                         </template>
                         <template v-else>
@@ -714,12 +767,12 @@ function closeDetail(open: boolean): void {
                                 <Link
                                     :href="drill(row)"
                                     class="flex min-w-32 items-center justify-between gap-1 text-primary hover:underline"
-                                    ><span
-                                        >{{ row.full_name ?? row.workplace
-                                        }}<small
-                                            class="block font-normal text-muted-foreground"
-                                            >{{ row.employee_code }}</small
-                                        ></span
+                                    ><EmployeeIdentity
+                                        v-if="row.full_name"
+                                        :name="row.full_name"
+                                        :office="row.assigned_office" /><span
+                                        v-else
+                                        >{{ row.workplace }}</span
                                     ><ChevronRight class="size-4"
                                 /></Link>
                             </th>
@@ -757,7 +810,7 @@ function closeDetail(open: boolean): void {
                 :href="resetUrl"
                 preserve-scroll
                 class="mt-2 inline-block text-primary underline"
-                >Reset filters</Link
+                >Clear filters</Link
             >
         </div>
         <PaginationLinks
@@ -810,7 +863,7 @@ function closeDetail(open: boolean): void {
                     >
                     <dt>Expiry</dt>
                     <dd>{{ formatDateTime(detail.expires_at) }}</dd>
-                    <dt>Redeemed</dt>
+                    <dt>Used</dt>
                     <dd>{{ formatDateTime(detail.used_at) }}</dd>
                     <template v-if="detail.revoked_at"
                         ><dt>Revoked</dt>
@@ -842,8 +895,8 @@ function closeDetail(open: boolean): void {
                     <p v-else>
                         {{
                             detail.code_status === 'used'
-                                ? 'Redeemed without a valid attendance punch.'
-                                : 'No linked attendance punch.'
+                                ? 'Code marked used without a linked attendance record.'
+                                : 'No attendance recorded.'
                         }}
                     </p>
                 </div>

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Attendance;
 
+use App\Enums\AccessCodeUseResult;
 use App\Enums\AttendanceSource;
 use App\Enums\AttendanceType;
 use App\Enums\UserRole;
@@ -42,14 +43,18 @@ class RecordAttendance
         return DB::transaction(function () use ($employee, $type, $ticket, $reading, $device, $ipAddress, $attendanceTime) {
             $lockedEmployee = Employee::query()->whereKey($employee->id)->lockForUpdate()->firstOrFail();
 
-            $accessCode = AccessCode::query()->findOrFail($ticket->accessCodeId);
+            $accessCode = AccessCode::query()->lockForUpdate()->findOrFail($ticket->accessCodeId);
 
             if (! $accessCode->isActive() || ! $accessCode->workplace->is_active
-                || ! $accessCode->belongsToEmployee($lockedEmployee)
-                || ($accessCode->permanent_workplace_id === null && AttendanceRecord::where('access_code_id', $accessCode->id)->exists())) {
+                || ! $accessCode->belongsToEmployee($lockedEmployee)) {
                 throw ValidationException::withMessages([
                     'code' => 'This access code or workplace is no longer active. Please scan an active workplace QR code.',
                 ]);
+            }
+
+            if ($accessCode->permanent_workplace_id === null
+                && ($accessCode->use_count > 0 || AttendanceRecord::where('access_code_id', $accessCode->id)->exists())) {
+                throw ValidationException::withMessages(['code' => AccessCodeUseResult::Used->message()]);
             }
 
             $serverTime = now();
@@ -69,7 +74,7 @@ class RecordAttendance
 
             $openTimeIn = $lockedEmployee->openTimeIn();
             if ($openTimeIn !== null && $openTimeIn->effective_at->isBefore($serverTime->copy()->startOfDay())) {
-                if ($type === AttendanceType::TimeOut) {
+                if ($type === AttendanceType::TimeOut || ($lockedEmployee->attendanceRole() === UserRole::Opd && ! $openTimeIn->awaitingMissingTimeOut())) {
                     throw ValidationException::withMessages([
                         'type' => 'File a missing time-out correction for the previous workday.',
                     ]);
@@ -130,6 +135,10 @@ class RecordAttendance
             $record->forceFill([
                 'transaction_number' => AttendanceRecord::formatTransactionNumber($record->id),
             ])->save();
+
+            if ($accessCode->permanent_workplace_id === null) {
+                $accessCode->increment('use_count', 1, ['last_used_at' => now()]);
+            }
 
             return $record;
         });

@@ -24,6 +24,10 @@ class AccessCodeRequestController extends Controller
                 throw ValidationException::withMessages(['reason' => 'Ask HR to assign an active workplace first.']);
             }
 
+            if ($employee->completedFieldOfficerDay()) {
+                throw ValidationException::withMessages(['reason' => 'Your attendance is already complete for today.']);
+            }
+
             if (in_array(AccessCodeRequest::latestFor($employee)?->displayStatus(), ['pending', 'approved'], true)) {
                 throw ValidationException::withMessages(['reason' => 'You already have a pending request or an unused code.']);
             }
