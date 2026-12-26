@@ -42,10 +42,12 @@ function attachmentError(errors: Record<string, string>): string | undefined {
 </script>
 
 <template>
-    <div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
+    <div
+        class="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6"
+    >
         <Head title="Official Business" />
-        <div class="lg:col-span-2">
-            <h1 class="text-xl font-semibold tracking-tight">
+        <div class="space-y-1 lg:col-span-2">
+            <h1 class="text-xl font-semibold tracking-tight lg:text-2xl">
                 Official Business
             </h1>
             <p class="text-sm text-muted-foreground">
@@ -57,7 +59,7 @@ function attachmentError(errors: Record<string, string>): string | undefined {
             v-bind="store.form()"
             reset-on-success
             error-bag="ob-submit"
-            class="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5"
+            class="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5 [&_input:not([type=checkbox])]:min-h-11"
             v-slot="{ errors, processing }"
         >
             <div class="grid gap-1.5">
@@ -66,7 +68,7 @@ function attachmentError(errors: Record<string, string>): string | undefined {
                     id="activity_name"
                     name="activity_name"
                     required
-                    placeholder="Municipal planning meeting at City Hall"
+                    placeholder="Meeting at City Hall"
                 />
                 <InputError :message="errors.activity_name" />
             </div>
@@ -93,7 +95,7 @@ function attachmentError(errors: Record<string, string>): string | undefined {
                     Period
                     <select
                         name="period"
-                        class="h-9 w-full rounded-md border border-input px-2"
+                        class="h-11 w-full rounded-md border border-input px-2"
                         required
                     >
                         <option
@@ -143,7 +145,9 @@ function attachmentError(errors: Record<string, string>): string | undefined {
         </Form>
 
         <section class="min-w-0 rounded-xl border bg-card wrap-anywhere">
-            <h2 class="border-b px-4 py-3 text-sm font-semibold">
+            <h2
+                class="border-b px-4 py-3 text-sm font-semibold sm:px-5 lg:text-base"
+            >
                 My submissions
             </h2>
             <p
@@ -156,7 +160,7 @@ function attachmentError(errors: Record<string, string>): string | undefined {
                 <li
                     v-for="record in records"
                     :key="record.id"
-                    class="space-y-1 px-4 py-3"
+                    class="space-y-1 px-4 py-3 sm:px-5 sm:py-4"
                 >
                     <div
                         class="flex flex-wrap items-center justify-between gap-2 wrap-anywhere"

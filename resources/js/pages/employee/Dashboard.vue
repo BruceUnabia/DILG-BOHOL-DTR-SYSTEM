@@ -449,11 +449,13 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-8">
+    <div
+        class="grid items-start gap-4 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-6"
+    >
         <Head title="Attendance" />
-        <div class="grid min-w-0 gap-3">
+        <div class="grid min-w-0 gap-3 lg:gap-4">
             <section
-                class="dilg-brand-panel rounded-xl p-4 sm:p-5"
+                class="dilg-brand-panel rounded-xl p-4 sm:p-5 lg:p-6"
                 aria-label="Current attendance"
             >
                 <ShiftClock :server-time="serverTime">
@@ -718,7 +720,7 @@ onMounted(() => {
             <div class="grid grid-cols-2 gap-2">
                 <Button
                     variant="secondary"
-                    class="min-h-11 rounded-lg px-1 text-xs sm:text-sm"
+                    class="h-auto min-h-11 rounded-lg px-1 text-xs whitespace-normal sm:text-sm"
                     as-child
                 >
                     <Link :href="outsideWork()"
@@ -728,7 +730,7 @@ onMounted(() => {
                 </Button>
                 <Button
                     variant="secondary"
-                    class="min-h-11 rounded-lg px-1 text-xs sm:text-sm"
+                    class="h-auto min-h-11 rounded-lg px-1 text-xs whitespace-normal sm:text-sm"
                     as-child
                 >
                     <Link :href="corrections()"
@@ -737,8 +739,10 @@ onMounted(() => {
                 </Button>
             </div>
         </div>
-        <section class="min-w-0 lg:rounded-xl lg:border lg:bg-card lg:px-5">
-            <div class="flex items-center justify-between">
+        <section
+            class="min-w-0 lg:rounded-xl lg:border lg:bg-card lg:px-5 lg:py-2"
+        >
+            <div class="flex items-center justify-between lg:border-b lg:pb-2">
                 <h2 class="text-base font-semibold">Recent activity</h2>
                 <Link
                     :href="history()"
@@ -753,7 +757,7 @@ onMounted(() => {
                 <li
                     v-for="record in recent"
                     :key="record.id"
-                    class="flex items-center justify-between gap-3 py-3"
+                    class="flex items-center justify-between gap-3 py-3 lg:py-4"
                 >
                     <div class="min-w-0">
                         <p class="text-sm font-semibold">

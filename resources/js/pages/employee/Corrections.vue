@@ -108,14 +108,16 @@ const selectableRecords = computed(() =>
 );
 
 const fieldClass =
-    'h-10 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm';
+    'h-11 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm';
 </script>
 
 <template>
-    <div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
+    <div
+        class="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6"
+    >
         <Head title="Correction requests" />
-        <div class="lg:col-span-2">
-            <h1 class="text-xl font-semibold tracking-tight">
+        <div class="space-y-1 lg:col-span-2">
+            <h1 class="text-xl font-semibold tracking-tight lg:text-2xl">
                 Attendance corrections
             </h1>
             <p class="text-sm text-muted-foreground">
@@ -133,7 +135,7 @@ const fieldClass =
                 recordId = '';
                 type = 'missing_time_out';
             "
-            class="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5"
+            class="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5 [&_input:not([type=checkbox])]:min-h-11"
             v-slot="{ errors, processing }"
         >
             <div class="grid gap-1.5">
@@ -250,7 +252,9 @@ const fieldClass =
         </Form>
 
         <section class="min-w-0 rounded-xl border bg-card wrap-anywhere">
-            <h2 class="border-b px-4 py-3 text-sm font-semibold">
+            <h2
+                class="border-b px-4 py-3 text-sm font-semibold sm:px-5 lg:text-base"
+            >
                 My requests
             </h2>
             <p
@@ -263,7 +267,7 @@ const fieldClass =
                 <li
                     v-for="request in requests.data"
                     :key="request.id"
-                    class="space-y-1 px-4 py-3"
+                    class="space-y-1 px-4 py-3 sm:px-5 sm:py-4"
                 >
                     <div
                         class="flex flex-wrap items-center justify-between gap-2"
