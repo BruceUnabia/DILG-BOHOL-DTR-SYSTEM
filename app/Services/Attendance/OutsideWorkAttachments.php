@@ -72,7 +72,7 @@ class OutsideWorkAttachments
                 Employee::query()->lockForUpdate()->findOrFail($employee->id);
                 $current = $employee->outsideWorkRecords()->lockForUpdate()->findOrFail($record->id);
                 if ($current->status !== RequestStatus::Pending) {
-                    throw ValidationException::withMessages(['attachments' => 'Attachments can only be updated while the request is pending.']);
+                    throw ValidationException::withMessages(['attachments' => 'Attachments can only be updated before the first review.']);
                 }
 
                 $existing = $current->attachments()->get();

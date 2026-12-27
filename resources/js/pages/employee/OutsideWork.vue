@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { formatShortDate } from '@/lib/dtr';
 import { store } from '@/routes/outside-work';
 import { download, replace } from '@/routes/outside-work/attachments';
-import type { RequestStatus } from '@/types/dtr';
+import type { OfficialBusinessStatus } from '@/types/dtr';
 
 const online = useOnline();
 
@@ -22,7 +22,9 @@ defineProps<{
         work_end_date: string | null;
         period: string;
         location: string;
-        status: RequestStatus;
+        status: OfficialBusinessStatus;
+        awaiting_hr: boolean;
+        can_update_files: boolean;
         attachments: { id: number; name: string; size: number }[];
         attachment_version: string;
     }[];
@@ -168,6 +170,12 @@ function attachmentError(errors: Record<string, string>): string | undefined {
                         <p class="font-medium">{{ record.activity_name }}</p>
                         <RequestStatusBadge :status="record.status" />
                     </div>
+                    <p
+                        v-if="record.awaiting_hr"
+                        class="text-sm text-muted-foreground"
+                    >
+                        Sent to HR for final approval.
+                    </p>
                     <p class="text-xs text-muted-foreground">
                         {{ formatShortDate(record.work_date) }}
                         <template
@@ -204,7 +212,7 @@ function attachmentError(errors: Record<string, string>): string | undefined {
                         </li>
                     </ul>
                     <details
-                        v-if="record.status === 'pending'"
+                        v-if="record.can_update_files"
                         class="mt-2 text-sm"
                     >
                         <summary class="cursor-pointer font-medium">

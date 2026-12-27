@@ -26,12 +26,11 @@ class DashboardController extends Controller
         $employees = Employee::query()->when($user->isOfficeAdmin(), fn (Builder $query) => $query->where('default_workplace_id', $user->workplace_id));
         $serverTime = now();
         $today = (clone $attendance)->notVoided()->whereDate('recorded_at', $serverTime);
-        $reviewStatus = $user->isHumanResources() ? RequestStatus::Endorsed : RequestStatus::Pending;
 
         return Inertia::render('admin/Dashboard', [
             'serverTime' => $serverTime->toIso8601String(),
             'stats' => [
-                'pendingAccessCodes' => $user->isHumanResources() ? AccessCodeRequest::where('status', RequestStatus::Pending)->count() : null,
+                'pendingAccessCodes' => $user->isHumanResources() ? AccessCodeRequest::query()->forReviewer($user)->where('status', RequestStatus::Pending)->count() : null,
                 'totalEmployees' => (clone $employees)->where('is_active', true)->count(),
                 'todayTimeIns' => (clone $today)->where('type', AttendanceType::TimeIn)->count(),
                 'todayTimeOuts' => (clone $today)->where('type', AttendanceType::TimeOut)->count(),
@@ -43,8 +42,12 @@ class DashboardController extends Controller
                     ->count('employee_id'),
                 'outsideToday' => (clone $today)->where('geofence_status', GeofenceStatus::Outside)->count(),
                 'unverifiedToday' => (clone $today)->where('geofence_status', GeofenceStatus::Unverified)->count(),
-                'pendingCorrections' => CorrectionRequest::query()->whereIn('employee_id', (clone $employees)->select('id'))->where('status', $reviewStatus)->count(),
-                'pendingOutsideWork' => OutsideWorkRecord::query()->whereIn('employee_id', (clone $employees)->select('id'))->where('status', $reviewStatus)->count(),
+                'pendingCorrections' => $user->isHumanResources()
+                    ? CorrectionRequest::query()->awaitingReviewBy($user)->count()
+                    : CorrectionRequest::query()->whereIn('employee_id', (clone $employees)->select('id'))->where('status', RequestStatus::Pending)->count(),
+                'pendingOutsideWork' => $user->isHumanResources()
+                    ? OutsideWorkRecord::query()->awaitingReviewBy($user)->count()
+                    : OutsideWorkRecord::query()->whereIn('employee_id', (clone $employees)->select('id'))->whereIn('status', OutsideWorkRecord::AWAITING)->count(),
             ],
             'recentRecords' => AttendanceRecordResource::collection(
                 $attendance

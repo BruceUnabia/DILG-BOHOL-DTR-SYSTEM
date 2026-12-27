@@ -120,7 +120,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role === UserRole::ClusterHead;
     }
 
-    public function endorsesAttendanceRequests(): bool
+    public function isWorkplaceReviewer(): bool
     {
         return $this->isOfficeAdmin() || $this->isClusterHead();
     }
@@ -132,6 +132,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function canAccessWorkplace(?int $workplaceId): bool
     {
-        return ! $this->endorsesAttendanceRequests() || ($workplaceId !== null && $this->workplace_id === $workplaceId);
+        return ! $this->isWorkplaceReviewer() || ($workplaceId !== null && $this->workplace_id === $workplaceId);
     }
 }

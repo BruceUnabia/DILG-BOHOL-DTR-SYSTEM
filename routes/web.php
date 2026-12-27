@@ -5,11 +5,13 @@ use App\Http\Controllers\Employee\AccessCodeRequestController;
 use App\Http\Controllers\Employee\AttendanceController;
 use App\Http\Controllers\Employee\CorrectionRequestController;
 use App\Http\Controllers\Employee\OutsideWorkController;
+use App\Http\Controllers\NotificationController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'Welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('notifications', NotificationController::class)->name('notifications');
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('attend', [AttendanceController::class, 'scan'])->name('attendance.scan');

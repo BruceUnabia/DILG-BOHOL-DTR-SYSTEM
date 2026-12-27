@@ -37,7 +37,7 @@ class CorrectionRequestResource extends JsonResource
             'status' => $this->status->value,
             ...($isStaff ? [
                 'can_review' => $this->employee->requestAwaitsReview($user, $this->status),
-                'can_return' => $user->isHumanResources() && $this->status === RequestStatus::Endorsed,
+                'can_return' => $user->isHumanResources() && $this->status === RequestStatus::Endorsed && $this->employee->requestAwaitsReview($user, $this->status),
                 'review_notes' => $this->review_notes,
                 'reviewed_at' => $this->reviewed_at?->toIso8601String(),
                 'endorsed_at' => $this->endorsed_at?->toIso8601String(),

@@ -130,7 +130,7 @@ class Employee extends Model
     /** @param Builder<Employee> $query */
     public function scopeWithinReviewAssignment(Builder $query, User $reviewer): void
     {
-        if (! $reviewer->endorsesAttendanceRequests()) {
+        if (! $reviewer->isWorkplaceReviewer()) {
             return;
         }
 
@@ -143,25 +143,23 @@ class Employee extends Model
 
     public function requestAwaitsReview(User $reviewer, RequestStatus $status): bool
     {
-        $endorserRole = $this->attendanceRole()->endorserRole();
-
-        return match (true) {
-            $reviewer->isHumanResources() => $status === ($endorserRole === null ? RequestStatus::Pending : RequestStatus::Endorsed),
-            $reviewer->role === $endorserRole => in_array($status, [RequestStatus::Pending, RequestStatus::Returned], true),
-            default => false,
-        };
+        return $reviewer->canAccessWorkplace($this->default_workplace_id)
+            && in_array($status, $this->attendanceRole()->reviewableStatusesFor($reviewer->role), true);
     }
 
     /**
-     * The employee's time-in that has not yet been closed by a time-out, if any.
+     * Keep today's shift available for time-out, then surface older shifts
+     * that still need a correction before those already awaiting review.
      */
     public function openTimeIn(): ?AttendanceRecord
     {
-        return $this->attendanceRecords()
-            ->notVoided()
-            ->withoutTimeOut()
-            ->latest('effective_at')
-            ->latest('id')
-            ->first();
+        $open = $this->attendanceRecords()->notVoided()->withoutTimeOut();
+        if ($this->attendanceRole()->requiresMissingTimeOutCorrection()) {
+            $open->withExists('pendingTimeOutCorrections')
+                ->orderByRaw('case when effective_at >= ? then 0 else 1 end', [today()])
+                ->orderBy('pending_time_out_corrections_exists');
+        }
+
+        return $open->latest('effective_at')->latest('id')->first();
     }
 }

@@ -28,10 +28,7 @@ class AccessCodeController extends Controller
         $user = $request->user();
         $workplace = $request->integer('workplace') ?: null;
         $history = $request->boolean('history');
-        $tickets = AccessCodeRequest::query()
-            ->when($user->isClusterHead(), fn (Builder $query) => $query
-                ->where('workplace_id', $user->workplace_id)
-                ->whereRelation('employee', 'default_workplace_id', $user->workplace_id))
+        $tickets = AccessCodeRequest::query()->forReviewer($user)
             ->when($workplace, fn (Builder $query) => $query->where('workplace_id', $workplace));
 
         return Inertia::render('admin/access-codes/Index', [
@@ -68,7 +65,7 @@ class AccessCodeController extends Controller
 
         DB::transaction(function () use ($accessRequest, $request, $codes, $user, $approved) {
             $employee = Employee::query()->lockForUpdate()->findOrFail($accessRequest->employee_id);
-            $ticket = AccessCodeRequest::query()->lockForUpdate()->findOrFail($accessRequest->id);
+            $ticket = AccessCodeRequest::query()->forReviewer($user)->lockForUpdate()->findOrFail($accessRequest->id);
             abort_unless($user->canAccessWorkplace($ticket->workplace_id) && $user->canAccessWorkplace($employee->default_workplace_id), 404);
 
             if ($ticket->status !== RequestStatus::Pending) {
@@ -156,6 +153,9 @@ class AccessCodeController extends Controller
         DB::transaction(function () use ($request, $accessCode, $accessCodes) {
             $code = AccessCode::query()->lockForUpdate()->findOrFail($accessCode->id);
             $this->authorizeCode($request->user(), $code);
+            if ($code->accessRequest !== null) {
+                abort_unless($code->accessRequest()->forReviewer($request->user())->exists(), 404);
+            }
             if (! $code->isActive() || $code->use_count > 0) {
                 throw ValidationException::withMessages(['code' => 'This code is no longer available.']);
             }
@@ -172,6 +172,6 @@ class AccessCodeController extends Controller
     private function authorizeCode(User $user, AccessCode $code): void
     {
         abort_unless($code->permanent_workplace_id === null && $user->canAccessWorkplace($code->workplace_id)
-            && $user->canAccessWorkplace($code->accessRequest?->employee->default_workplace_id), 404);
+            && (! $user->isClusterHead() || $code->accessRequest()->forReviewer($user)->exists()), 404);
     }
 }

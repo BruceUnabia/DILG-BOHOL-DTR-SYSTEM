@@ -6,9 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\TransferPhotosRequest;
 use App\Models\AttendancePhoto;
 use App\Models\AuditLog;
-use App\Models\Employee;
 use App\Models\GoogleDriveConnection;
-use App\Models\Workplace;
 use App\Services\GoogleDrive\DriveArchive;
 use App\Services\GoogleDrive\DriveAuthorization;
 use App\Services\GoogleDrive\DriveException;
@@ -29,27 +27,15 @@ class GoogleDriveController extends Controller
     {
         $account = GoogleDriveConnection::department();
         $captures = AttendancePhoto::query()->captures();
-        $stats = (clone $captures)->toBase()->selectRaw("
+        $counts = (clone $captures)->toBase()->selectRaw("
             COUNT(*) AS total,
-            COUNT(CASE WHEN upload_status = 'awaiting_upload' THEN 1 END) AS pending,
-            COUNT(CASE WHEN upload_status = 'uploading' THEN 1 END) AS queued,
+            COUNT(CASE WHEN upload_status = 'awaiting_upload' THEN 1 END) AS waiting,
+            COUNT(CASE WHEN upload_status = 'uploading' THEN 1 END) AS uploading,
             COUNT(CASE WHEN upload_status = 'failed' THEN 1 END) AS failed,
-            COUNT(CASE WHEN verified_at IS NOT NULL AND local_deleted_at IS NULL THEN 1 END) AS recovery,
-            COUNT(local_deleted_at) AS archived,
-            COUNT(CASE WHEN remote_status IN ('missing','local_missing','mismatch','inaccessible') THEN 1 END) AS issues,
-            COALESCE(SUM(CASE WHEN local_deleted_at IS NULL THEN file_size ELSE 0 END),0) AS local_bytes
+            COUNT(CASE WHEN upload_status = 'uploaded' AND verified_at IS NOT NULL
+                AND drive_file_id IS NOT NULL AND drive_connection_id IS NOT NULL THEN 1 END) AS transferred,
+            COUNT(CASE WHEN upload_status = 'uploaded' AND remote_status IN ('missing','local_missing','mismatch','inaccessible') THEN 1 END) AS issues
         ")->first();
-        $items = DB::table('photo_transfer_items')->selectRaw("
-            batch_id, COUNT(*) as total, SUM(bytes) as bytes,
-            COUNT(CASE WHEN status = 'uploaded' THEN 1 END) AS uploaded,
-            COUNT(CASE WHEN status = 'failed' THEN 1 END) AS failed
-        ")->groupBy('batch_id');
-        $history = DB::table('photo_transfer_batches as b')
-            ->leftJoinSub($items, 'counts', 'counts.batch_id', '=', 'b.id')
-            ->leftJoin('users', 'users.id', '=', 'b.initiated_by')
-            ->select('b.id', 'b.trigger_type', 'b.started_at', 'b.finished_at', 'users.name', 'counts.total', 'counts.bytes', 'counts.uploaded', 'counts.failed')
-            ->orderByDesc('b.id')->paginate(10);
-        $disk = is_dir(storage_path('app/private')) ? storage_path('app/private') : storage_path();
         $manila = now('Asia/Manila');
         $nextTransfer = $manila->isSunday() && $manila->hour < 1
             ? $manila->copy()->setTime(1, 0)
@@ -57,20 +43,22 @@ class GoogleDriveController extends Controller
 
         return Inertia::render('admin/GoogleDrive', [
             'configured' => $this->authorization->configured(),
-            'account' => $account?->only(['account_email', 'tested_at', 'enabled_at', 'paused_at', 'last_error', 'quota_used', 'quota_limit', 'quota_checked_at']),
+            'account' => $account?->only(['account_email', 'enabled_at', 'paused_at', 'last_error']),
             'ready' => $account?->ready() ?? false,
             'nextTransfer' => $account?->ready() && $account->enabled_at ? $nextTransfer->toIso8601String() : null,
             'cleanup' => (bool) config('services.google_drive.cleanup'),
-            'root' => DriveAuthorization::ROOT,
-            'stats' => $stats,
-            'disk' => ['free' => disk_free_space($disk) ?: 0, 'total' => disk_total_space($disk) ?: 0],
-            'legacy' => AttendancePhoto::count() - $stats->total,
+            'stats' => [
+                'failed' => (int) $counts->failed,
+                'notTransferred' => $counts->total - $counts->failed - $counts->transferred,
+                'transferred' => (int) $counts->transferred,
+            ],
+            'canTransfer' => $counts->waiting > 0,
+            'transferring' => $counts->uploading > 0,
+            'storageIssue' => $counts->issues > 0,
             'stalled' => DB::table('photo_transfer_items')->where('status', 'queued')->where('updated_at', '<', now()->subHour())->exists(),
-            'history' => $history,
-            'failures' => (clone $captures)->whereNotNull('drive_connection_id')->where('upload_status', 'failed')->latest('updated_at')->limit(5)->get()
+            'failures' => (clone $captures)->where('upload_status', 'failed')->latest('updated_at')->limit(5)
+                ->get(['attendance_record_id', 'last_upload_error'])
                 ->map(fn (AttendancePhoto $photo) => ['record' => $photo->attendance_record_id, 'reason' => $photo->last_upload_error]),
-            'employees' => fn () => Employee::query()->orderBy('full_name')->get(['id', 'full_name', 'employee_code']),
-            'workplaces' => fn () => Workplace::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -155,7 +143,7 @@ class GoogleDriveController extends Controller
     public function transfer(TransferPhotosRequest $request, PhotoTransfers $transfers): RedirectResponse
     {
         try {
-            $count = $transfers->start($request->validated('trigger'), $request->user(), $request->safe()->except('trigger'));
+            $count = $transfers->start($request->validated('trigger'), $request->user(), $request->safe()->only(['date_from', 'date_to']));
 
             return $this->result($count ? "Queued $count attendance photos." : 'No eligible photos matched.');
         } catch (DriveException $error) {

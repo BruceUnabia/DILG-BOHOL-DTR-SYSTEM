@@ -123,7 +123,7 @@ const todayQuery = { date_basis: 'recorded', date_from: today, date_to: today };
 
                 <section class="overflow-hidden rounded-xl border bg-card">
                     <h2 class="border-b px-4 py-2.5 text-sm font-semibold">
-                        Pending requests
+                        Requests awaiting review
                     </h2>
                     <div class="grid grid-cols-2 divide-x">
                         <StatTile
@@ -139,7 +139,7 @@ const todayQuery = { date_basis: 'recorded', date_from: today, date_to: today };
                             :value="stats.pendingOutsideWork"
                             tone="yellow"
                             :href="
-                                outsideWork({ query: { status: 'pending' } })
+                                outsideWork({ query: { status: 'awaiting' } })
                             "
                         />
                     </div>

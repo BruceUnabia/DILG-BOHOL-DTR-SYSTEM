@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\AccessCodeMonitoringController;
 use App\Http\Controllers\Admin\AccountProfileController;
 use App\Http\Controllers\Admin\AttendanceRecordController;
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\ClusterUserController;
 use App\Http\Controllers\Admin\CorrectionRequestController;
 use App\Http\Controllers\Admin\DailyTimeRecordController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -16,6 +17,10 @@ use App\Http\Controllers\Admin\WorkplaceController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'can:admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware('can:cluster-users')->prefix('users')->name('users.')->controller(ClusterUserController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+    });
+
     Route::middleware('can:hr')->prefix('employee-monitoring')->name('employee-monitoring.')->controller(EmployeeMonitoringController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('{employee}', 'show')->name('show');

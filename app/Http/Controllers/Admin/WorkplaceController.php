@@ -29,7 +29,7 @@ class WorkplaceController extends Controller
 
         return Inertia::render('admin/workplaces/Index', [
             'workplaces' => Workplace::query()
-                ->when($user->endorsesAttendanceRequests(),
+                ->when($user->isWorkplaceReviewer(),
                     fn (Builder $query) => $query->whereKey($user->workplace_id)->select(['id', 'name', 'address', 'is_active']),
                     fn (Builder $query) => $query->withCount('attendanceRecords'))
                 ->orderBy('name')
@@ -43,6 +43,9 @@ class WorkplaceController extends Controller
 
         return Inertia::render('admin/workplaces/Show', [
             'workplace' => $workplace->only(['id', 'name', 'address', 'is_active']),
+            'officerCount' => $request->user()->isClusterHead()
+                ? Employee::query()->withinReviewAssignment($request->user())->count()
+                : null,
             'clusterHeads' => User::query()->where('workplace_id', $workplace->id)
                 ->where('role', UserRole::ClusterHead)->where('is_active', true)
                 ->orderBy('name')->pluck('name'),

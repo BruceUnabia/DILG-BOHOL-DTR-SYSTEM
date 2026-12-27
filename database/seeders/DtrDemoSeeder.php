@@ -63,10 +63,10 @@ class DtrDemoSeeder extends Seeder
             $this->day($fieldOfficer, $field, $recent, ['08:10', '17:05'], GeofenceStatus::Outside, $geofence);
             $this->day($opdEmployee, $provincial, $recent, ['08:02', '17:01'], GeofenceStatus::Within, $geofence);
 
-            $this->business($fieldOfficer, $today, 'Barangay field visit', 'Demo barangay hall', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $clusterHead, $hr);
-            $this->business($fieldOfficer, $today, 'Municipal project inspection', 'Demo municipal site', OfficialBusinessPeriod::Afternoon, RequestStatus::Endorsed, $clusterHead, $hr);
-            $this->business($opdEmployee, $today, 'Provincial office coordination', 'Demo provincial conference room', OfficialBusinessPeriod::Morning, RequestStatus::Pending, null, $hr);
-            $this->business($opdEmployee, $fourPunchDay, 'Interoffice records handover', 'Demo records center', OfficialBusinessPeriod::WholeDay, RequestStatus::Approved, null, $hr);
+            $this->business($fieldOfficer, $today, 'Barangay field visit', 'Demo barangay hall', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $clusterHead);
+            $this->business($fieldOfficer, $today, 'Municipal project inspection', 'Demo municipal site', OfficialBusinessPeriod::Afternoon, RequestStatus::Approved, $hr, $clusterHead);
+            $this->business($opdEmployee, $today, 'Provincial office coordination', 'Demo provincial conference room', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $hr);
+            $this->business($opdEmployee, $fourPunchDay, 'Interoffice records handover', 'Demo records center', OfficialBusinessPeriod::WholeDay, RequestStatus::Approved, $hr);
         });
     }
 
@@ -191,31 +191,27 @@ class DtrDemoSeeder extends Seeder
         return $record;
     }
 
-    private function business(Employee $employee, CarbonInterface $date, string $activity, string $location, OfficialBusinessPeriod $period, RequestStatus $status, ?User $endorser, User $hr): void
+    private function business(Employee $employee, CarbonInterface $date, string $activity, string $location, OfficialBusinessPeriod $period, RequestStatus $status, User $reviewer, ?User $endorser = null): void
     {
         $approved = $status === RequestStatus::Approved;
-        $endorsedBy = $approved || $status === RequestStatus::Endorsed ? $endorser : null;
         $record = $employee->outsideWorkRecords()->firstOrCreate(['activity_name' => $activity], [
             'work_date' => $date,
             'reason' => 'Fictional activity for the DTR demo.',
             'location' => $location,
             'period' => $period,
             'status' => $status,
-            'endorsed_by' => $endorsedBy?->id,
-            'endorsed_at' => $endorsedBy === null ? null : now()->subMinutes(10),
-            'endorsement_notes' => $endorsedBy === null ? null : 'Demo endorsement complete.',
-            'reviewed_by' => $approved ? $hr->id : null,
+            'endorsed_by' => $endorser?->id,
+            'endorsed_at' => $endorser ? now() : null,
+            'reviewed_by' => $approved ? $reviewer->id : null,
             'reviewed_at' => $approved ? now() : null,
-            'review_notes' => $approved ? 'Demo HR confirmation complete.' : null,
+            'review_notes' => $approved ? 'Demo review complete.' : null,
         ]);
 
-        if ($endorsedBy !== null) {
-            $this->recordBusinessReview($record, $endorsedBy, RequestStatus::Pending, RequestStatus::Endorsed);
-        }
-
         if ($approved) {
-            $previousStatus = $endorsedBy === null ? RequestStatus::Pending : RequestStatus::Endorsed;
-            $this->recordBusinessReview($record, $hr, $previousStatus, RequestStatus::Approved);
+            if ($endorser) {
+                $this->recordBusinessReview($record, $endorser, RequestStatus::Pending, RequestStatus::Endorsed);
+            }
+            $this->recordBusinessReview($record, $reviewer, $endorser ? RequestStatus::Endorsed : RequestStatus::Pending, RequestStatus::Approved);
         }
     }
 

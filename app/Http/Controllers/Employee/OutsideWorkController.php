@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Employee;
 
 use App\Enums\OfficialBusinessPeriod;
+use App\Enums\RequestStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\StoreOutsideWorkRequest;
 use App\Http\Requests\Attendance\UpdateOutsideWorkAttachmentsRequest;
@@ -39,7 +40,9 @@ class OutsideWorkController extends Controller
                     'work_end_date' => $record->work_end_date?->toDateString(),
                     'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
-                    'status' => $record->status->value,
+                    'status' => $record->displayStatus(),
+                    'awaiting_hr' => $record->status === RequestStatus::Endorsed,
+                    'can_update_files' => $record->status === RequestStatus::Pending,
                     'attachments' => $record->attachments->map->only(['id', 'name', 'size'])->values(),
                     'attachment_version' => OutsideWorkAttachments::version($record->attachments->modelKeys()),
                 ]),

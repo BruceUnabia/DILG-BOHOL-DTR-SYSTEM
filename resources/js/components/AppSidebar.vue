@@ -19,11 +19,9 @@ import {
 import { computed } from 'vue';
 import AppLogo from '@/components/AppLogo.vue';
 import NavMain from '@/components/NavMain.vue';
-import NavUser from '@/components/NavUser.vue';
 import {
     Sidebar,
     SidebarContent,
-    SidebarFooter,
     SidebarHeader,
     SidebarMenu,
     SidebarMenuButton,
@@ -38,6 +36,7 @@ import { index as auditLogs } from '@/routes/admin/audit-logs';
 import { index as adminCorrections } from '@/routes/admin/corrections';
 import { index as dailyTimeRecord } from '@/routes/admin/daily-time-record';
 import { index as employees } from '@/routes/admin/employees';
+import { index as clusterUsers } from '@/routes/admin/users';
 import { index as employeeMonitoring } from '@/routes/admin/employee-monitoring';
 import { index as googleDrive } from '@/routes/admin/google-drive';
 import { index as adminOutsideWork } from '@/routes/admin/outside-work';
@@ -57,7 +56,12 @@ const isOfficeAdmin = computed(() => page.props.auth.isOfficeAdmin);
 const isClusterHead = computed(() => page.props.auth.isClusterHead);
 
 const monitoringItems = computed<NavItem[]>(() => [
-    { title: 'Dashboard', href: adminDashboard(), icon: LayoutGrid },
+    {
+        title: 'Dashboard',
+        href: adminDashboard(),
+        icon: LayoutGrid,
+        exact: true,
+    },
     { title: 'Attendance', href: attendance(), icon: ListChecks },
     ...(isHumanResources.value
         ? [
@@ -76,8 +80,20 @@ const requestItems = computed<NavItem[]>(() => [
     ...(isHumanResources.value || isClusterHead.value
         ? [{ title: 'Access codes', href: accessCodes(), icon: KeyRound }]
         : []),
-    { title: 'Corrections', href: adminCorrections(), icon: ClipboardCheck },
-    { title: 'Official Business', href: adminOutsideWork(), icon: Briefcase },
+    {
+        title: 'Corrections',
+        href: isHumanResources.value
+            ? adminCorrections({ query: { review: 1 } })
+            : adminCorrections(),
+        icon: ClipboardCheck,
+    },
+    {
+        title: 'Official Business',
+        href: isHumanResources.value
+            ? adminOutsideWork({ query: { status: 'awaiting', review: 1 } })
+            : adminOutsideWork(),
+        icon: Briefcase,
+    },
 ]);
 
 const setupItems = computed<NavItem[]>(() => [
@@ -129,6 +145,7 @@ const employeeItems: NavItem[] = [
                     v-if="isClusterHead"
                     label="Workplace"
                     :items="[
+                        { title: 'Users', href: clusterUsers(), icon: Users },
                         {
                             title: 'Workplace QR code',
                             href: workplaces(),
@@ -140,10 +157,6 @@ const employeeItems: NavItem[] = [
             </template>
             <NavMain v-else label="My attendance" :items="employeeItems" />
         </SidebarContent>
-
-        <SidebarFooter>
-            <NavUser />
-        </SidebarFooter>
     </Sidebar>
     <slot />
 </template>

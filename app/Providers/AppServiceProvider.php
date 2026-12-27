@@ -30,16 +30,17 @@ class AppServiceProvider extends ServiceProvider
     protected function configureAuthorization(): void
     {
         Gate::define('admin', fn (User $user): bool => $user->is_active && $user->isAdmin()
-            && (! $user->endorsesAttendanceRequests() || $user->workplace_id !== null));
+            && (! $user->isWorkplaceReviewer() || $user->workplace_id !== null));
         Gate::define('hr', fn (User $user): bool => $user->is_active && $user->isHumanResources());
+        Gate::define('cluster-users', fn (User $user): bool => $user->isClusterHead() && $user->can('admin'));
         Gate::define('review-access-codes', fn (User $user): bool => $user->is_active
             && ($user->isHumanResources() || ($user->isClusterHead() && $user->workplace_id !== null)));
         Gate::define('monitor-attendance', fn (User $user): bool => $user->is_active
             && in_array($user->role, [UserRole::HumanResources, UserRole::ProvincialDirector], true));
         Gate::define('office-operations', fn (User $user): bool => $user->is_active
-            && ($user->isHumanResources() || ($user->endorsesAttendanceRequests() && $user->workplace_id !== null)));
+            && ($user->isHumanResources() || ($user->isWorkplaceReviewer() && $user->workplace_id !== null)));
         Gate::define('review-attendance-requests', fn (User $user): bool => $user->is_active
-            && ($user->isHumanResources() || ($user->endorsesAttendanceRequests() && $user->workplace_id !== null)));
+            && ($user->isHumanResources() || ($user->isWorkplaceReviewer() && $user->workplace_id !== null)));
         Gate::define('view-office-records', fn (User $user): bool => $user->can('admin') && ! $user->isClusterHead());
 
         Gate::define('view-account-picture', fn (User $viewer, User $subject): bool => $viewer->is_active && (

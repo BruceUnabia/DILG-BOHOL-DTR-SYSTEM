@@ -17,12 +17,20 @@ enum UserRole: string
         return in_array($this, [self::Employee, self::FieldOfficer, self::Opd], true);
     }
 
-    public function endorserRole(): ?self
+    public function requiresMissingTimeOutCorrection(): bool
     {
-        return match ($this) {
-            self::FieldOfficer => self::ClusterHead,
-            self::Employee => self::Admin,
-            default => null,
+        return in_array($this, [self::FieldOfficer, self::Opd], true);
+    }
+
+    /** @return list<RequestStatus> */
+    public function reviewableStatusesFor(self $reviewer): array
+    {
+        return match ([$this, $reviewer]) {
+            [self::FieldOfficer, self::ClusterHead] => [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned],
+            [self::Opd, self::HumanResources] => [RequestStatus::Pending],
+            [self::Employee, self::Admin] => [RequestStatus::Pending, RequestStatus::Returned],
+            [self::Employee, self::HumanResources] => [RequestStatus::Endorsed],
+            default => [],
         };
     }
 

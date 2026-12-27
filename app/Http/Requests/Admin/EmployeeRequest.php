@@ -65,7 +65,11 @@ class EmployeeRequest extends FormRequest
             }],
             'position' => ['nullable', 'string', 'max:255'],
             'department' => ['nullable', 'string', 'max:255'],
-            'default_workplace_id' => [Rule::requiredIf(in_array($role, [UserRole::Admin->value, UserRole::ClusterHead->value, UserRole::FieldOfficer->value], true)), 'nullable', 'integer', Rule::exists('workplaces', 'id')],
+            'default_workplace_id' => [
+                Rule::requiredIf(in_array($role, [UserRole::Admin->value, UserRole::ClusterHead->value, UserRole::FieldOfficer->value], true)
+                    || ($employee === null && $role === UserRole::Opd->value)),
+                'nullable', 'integer', Rule::exists('workplaces', 'id'),
+            ],
             'is_active' => ['boolean'],
             'password' => [$employee === null ? 'required' : 'nullable', 'string', Password::defaults()],
         ];

@@ -26,7 +26,7 @@ class DashboardController extends Controller
     public function __invoke(Request $request, DailyTimeRecord $report): Response|RedirectResponse
     {
         if (Gate::allows('admin')) {
-            return to_route($request->user()?->endorsesAttendanceRequests() ? 'admin.outside-work.index' : 'admin.dashboard');
+            return to_route($request->user()?->isWorkplaceReviewer() ? 'admin.outside-work.index' : 'admin.dashboard');
         }
 
         $employee = $request->user()?->employee;
@@ -77,6 +77,7 @@ class DashboardController extends Controller
             ],
             'canRequestCode' => (bool) $employee->defaultWorkplace?->is_active && ! isset($fieldOfficerAttendance['timeOut']),
             'isOpd' => $request->user()->role === UserRole::Opd,
+            'requiresMissingTimeOutCorrection' => $request->user()->role->requiresMissingTimeOutCorrection(),
             'awaitingTimeOut' => $openTimeIn !== null && $openTimeIn->effective_at->lt($today) && $openTimeIn->awaitingMissingTimeOut(),
             'accessRequest' => function () use ($employee): ?array {
                 $ticket = AccessCodeRequest::latestFor($employee);

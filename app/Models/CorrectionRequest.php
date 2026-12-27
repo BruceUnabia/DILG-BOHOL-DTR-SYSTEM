@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\Models\HasAttendanceReview;
 use App\Enums\CorrectionType;
 use App\Enums\RequestStatus;
 use Database\Factories\CorrectionRequestFactory;
@@ -37,6 +38,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['employee_id', 'attendance_record_id', 'type', 'reason', 'proposed_time', 'proposed_end_time', 'proposed_details', 'original_values'])]
 class CorrectionRequest extends Model
 {
+    use HasAttendanceReview;
+
     /** @use HasFactory<CorrectionRequestFactory> */
     use HasFactory;
 

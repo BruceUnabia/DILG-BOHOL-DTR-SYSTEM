@@ -72,14 +72,14 @@ const queues = computed(() => [
     {
         label: 'Corrections',
         count: props.stats.pendingCorrections,
-        href: corrections({ query: { status: 'endorsed' } }),
+        href: corrections({ query: { review: 1 } }),
         icon: FilePenLine,
         tone: 'bg-violet-100 text-violet-800',
     },
     {
         label: 'Official Business',
         count: props.stats.pendingOutsideWork,
-        href: outsideWork({ query: { status: 'endorsed' } }),
+        href: outsideWork({ query: { status: 'awaiting', review: 1 } }),
         icon: BriefcaseBusiness,
         tone: 'bg-emerald-100 text-emerald-800',
     },

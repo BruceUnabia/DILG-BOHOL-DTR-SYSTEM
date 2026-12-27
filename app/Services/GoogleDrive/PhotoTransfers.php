@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 final class PhotoTransfers
 {
     /**
-     * @param  array{date_from?:string|null,date_to?:string|null,employee_id?:int|string|null,workplace_id?:int|string|null}  $filters
+     * @param  array{date_from?:string|null,date_to?:string|null}  $filters
      */
     public function start(string $trigger, ?User $actor = null, array $filters = []): int
     {
@@ -28,10 +28,8 @@ final class PhotoTransfers
             ->where('upload_status', $trigger === 'retry' ? PhotoUploadStatus::Failed : PhotoUploadStatus::AwaitingUpload)
             ->where(fn (Builder $query) => $query->where('drive_connection_id', $connection->id)
                 ->orWhere(fn (Builder $fresh) => $fresh->whereNull('drive_connection_id')->whereNull('drive_file_id')))
-            ->when($filters['employee_id'] ?? null, fn (Builder $query, int|string $id) => $query->where('employee_id', $id))
             ->whereHas('attendanceRecord', function (Builder $records) use ($filters): void {
-                $records->when($filters['workplace_id'] ?? null, fn (Builder $query, int|string $id) => $query->where('workplace_id', $id))
-                    ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '>=', $date))
+                $records->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '>=', $date))
                     ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDate('recorded_at', '<=', $date));
             });
 

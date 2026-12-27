@@ -74,7 +74,7 @@ class RecordAttendance
 
             $openTimeIn = $lockedEmployee->openTimeIn();
             if ($openTimeIn !== null && $openTimeIn->effective_at->isBefore($serverTime->copy()->startOfDay())) {
-                if ($type === AttendanceType::TimeOut || ($lockedEmployee->attendanceRole() === UserRole::Opd && ! $openTimeIn->awaitingMissingTimeOut())) {
+                if ($type === AttendanceType::TimeOut || ($lockedEmployee->attendanceRole()->requiresMissingTimeOutCorrection() && ! $openTimeIn->awaitingMissingTimeOut())) {
                     throw ValidationException::withMessages([
                         'type' => 'File a missing time-out correction for the previous workday.',
                     ]);

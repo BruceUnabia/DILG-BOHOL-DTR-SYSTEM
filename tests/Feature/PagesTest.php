@@ -221,7 +221,7 @@ test('employee history and requests hide monitoring and internal reviews from hi
             ->missing('requests.data.0.reviewer')
             ->missing('records.data.0.distance_meters'));
     $this->get(route('outside-work.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('records.0.status', 'pending')->missing('records.0.review_notes'));
+        ->assertInertia(fn (Assert $page) => $page->where('records.0.status', 'awaiting')->missing('records.0.review_notes'));
 
     $officeAdmin = User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]);
     $this->actingAs($officeAdmin)->get(route('admin.corrections.index'))

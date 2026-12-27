@@ -17,7 +17,6 @@ class ReviewDecisionRequest extends FormRequest
         $reviewer = $this->user();
         $decisions = match (true) {
             $reviewer->isHumanResources() => 'in:approve,reject,return',
-            $reviewer->isClusterHead() => 'in:approve',
             default => 'in:approve,reject',
         };
 

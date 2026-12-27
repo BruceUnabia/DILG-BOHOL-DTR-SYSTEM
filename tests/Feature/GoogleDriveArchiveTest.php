@@ -19,6 +19,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 beforeEach(function () {
     Storage::fake('local');
     Http::preventStrayRequests();
+    config(['inertia.ssr.enabled' => false]);
     config(['services.google_drive' => [
         'client_id' => 'test-client', 'client_secret' => 'test-secret',
         'redirect_uri' => route('admin.google-drive.callback'), 'account_email' => 'hr@example.test',
@@ -117,10 +118,11 @@ test('only HR can authorize the department account with a single-use state and p
     $this->post(route('admin.google-drive.transfer'), ['trigger' => 'manual'])->assertRedirect();
     Queue::assertNothingPushed();
     $this->post(route('admin.google-drive.test'))->assertRedirect();
-    expect($account->refresh()->ready())->toBeTrue()->and($drive->probe)->not->toBeEmpty();
+    expect($account->refresh()->ready())->toBeTrue()->and($account->quota_limit)->toBe(100)
+        ->and($drive->probe)->not->toBeEmpty();
     Http::assertSent(fn (Request $request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/reserved'));
     $this->get(route('admin.google-drive.index'))->assertInertia(fn (Assert $page) => $page
-        ->component('admin/GoogleDrive')->where('ready', true)->where('account.quota_limit', 100)
+        ->component('admin/GoogleDrive')->where('ready', true)->missing('account.quota_limit')->missing('account.tested_at')
         ->missing('account.refresh_token')->missing('account.root_folder_id'));
     $drive->shared = true;
     $this->post(route('admin.google-drive.test'))->assertRedirect();
@@ -131,18 +133,37 @@ test('only HR can authorize the department account with a single-use state and p
     $this->post(route('admin.google-drive.transfer'), ['trigger' => 'manual'])->assertForbidden();
 });
 
-test('a filtered pilot verifies before scheduling, retains seven days and serves Drive through authorized records', function () {
+test('manual transfers include every workplace and keep queued photos under not transferred', function () {
+    Queue::fake();
+    archiveAccount();
+    $first = archiveCapture();
+    $second = archiveCapture();
+    $transfer = route('admin.google-drive.transfer');
+    $this->post($transfer, ['trigger' => 'manual', 'employee_id' => $first->employee_id, 'workplace_id' => $first->attendanceRecord->workplace_id])
+        ->assertSessionHasErrors(['employee_id', 'workplace_id']);
+    Queue::assertNothingPushed();
+    $this->post($transfer, ['trigger' => 'manual'])->assertRedirect();
+    Queue::assertPushed(UploadAttendancePhotoToDrive::class, 2);
+    expect($second->refresh()->upload_status)->toBe(PhotoUploadStatus::Uploading);
+    $this->get(route('admin.google-drive.index'))->assertInertia(fn (Assert $page) => $page
+        ->missing('employees')->missing('workplaces')->missing('history')->has('stats', 3)
+        ->where('stats.notTransferred', 2)->where('stats.failed', 0)->where('stats.transferred', 0)
+        ->where('transferring', true)->where('canTransfer', false));
+});
+
+test('a date-filtered pilot verifies before scheduling, retains seven days and serves Drive through authorized records', function () {
     Queue::fake();
     $account = archiveAccount();
     $drive = simulateArchive();
     $photo = archiveCapture();
     $other = archiveCapture();
+    $other->attendanceRecord->forceFill(['recorded_at' => now()->subDay()])->save();
     AttendancePhoto::factory()->create();
     $this->artisan('photos:transfer-to-drive --scheduled')->assertSuccessful();
     Queue::assertNothingPushed();
     $transfer = route('admin.google-drive.transfer');
-    $this->post($transfer, ['trigger' => 'filtered'])->assertSessionHasErrors('employee_id');
-    $filter = ['trigger' => 'filtered', 'employee_id' => $photo->employee_id, 'date_from' => '2026-12-01', 'date_to' => '2026-12-01'];
+    $this->post($transfer, ['trigger' => 'filtered'])->assertSessionHasErrors('date_from');
+    $filter = ['trigger' => 'filtered', 'date_from' => '2026-12-01', 'date_to' => '2026-12-01'];
     $this->post($transfer, $filter)->assertRedirect();
     $this->post($transfer, $filter)->assertRedirect();
     Queue::assertPushedOn('drive', UploadAttendancePhotoToDrive::class);
@@ -156,6 +177,8 @@ test('a filtered pilot verifies before scheduling, retains seven days and serves
         && str_contains($request->body(), '2026-12-01_0800_TIME-IN_DTR-')
         && str_contains($request->body(), 'watermarked'));
     $this->assertDatabaseHas('photo_transfer_items', ['status' => 'uploaded', 'bytes' => 11]);
+    $this->get(route('admin.google-drive.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('stats.transferred', 1)->where('stats.notTransferred', 1)->where('stats.failed', 0));
     $this->post(route('admin.google-drive.activate'))->assertRedirect();
     expect($account->refresh()->enabled_at)->not->toBeNull();
     $this->artisan('photos:transfer-to-drive --scheduled')->assertSuccessful();
@@ -208,6 +231,8 @@ test('interrupted uploads reuse the reserved file ID and reject invalid bytes be
     app()->call([$job, 'handle']);
     expect($photo->refresh()->upload_status)->toBe(PhotoUploadStatus::Failed)->and($photo->verified_at)->toBeNull();
     Storage::disk('local')->assertExists($photo->storage_path);
+    $this->get(route('admin.google-drive.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('stats.failed', 1)->where('stats.notTransferred', 0)->where('stats.transferred', 0));
     $drive->bytes = 'watermarked';
     $this->artisan('photos:transfer-to-drive --retry')->assertSuccessful();
     app()->call([Queue::pushed(UploadAttendancePhotoToDrive::class)->last(), 'handle']);

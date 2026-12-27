@@ -70,7 +70,7 @@ class CorrectionRequestController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Correction request submitted.')]);
 
-        if ($employee->attendanceRole() === UserRole::Opd && $request->input('type') === 'missing_time_out') {
+        if ($employee->attendanceRole()->requiresMissingTimeOutCorrection() && $request->input('type') === 'missing_time_out') {
             return to_route('dashboard');
         }
 

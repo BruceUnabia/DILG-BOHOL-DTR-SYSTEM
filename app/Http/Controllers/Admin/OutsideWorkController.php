@@ -24,16 +24,25 @@ class OutsideWorkController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->validate([
-            'status' => ['nullable', Rule::enum(RequestStatus::class)],
+            'status' => ['nullable', Rule::in(['awaiting', ...array_column(RequestStatus::cases(), 'value')])],
+            'review' => ['nullable', 'boolean'],
         ]);
         $user = $request->user();
+        if (in_array($filters['status'] ?? null, array_column(OutsideWorkRecord::AWAITING, 'value'), true)) {
+            $filters['status'] = 'awaiting';
+        }
+        $filters['review'] = ($filters['status'] ?? null) === 'awaiting'
+            && $user->can('review-attendance-requests') && $request->boolean('review');
 
         return Inertia::render('admin/OutsideWork', [
             'records' => OutsideWorkRecord::query()
                 ->with(['employee:id,user_id,full_name,default_workplace_id', 'employee.defaultWorkplace:id,name', 'employee.user:id,role', 'reviewer:id,name', 'endorser:id,name'])
                 ->when($user->can('review-attendance-requests'), fn (Builder $query) => $query->with('attachments:id,outside_work_record_id,name,size'))
-                ->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user))
-                ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
+                ->when($filters['review'], fn (Builder $query) => $query->awaitingReviewBy($user),
+                    fn (Builder $query) => $query->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user)))
+                ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $status === 'awaiting'
+                    ? $query->whereIn('status', OutsideWorkRecord::AWAITING)
+                    : $query->where('status', $status))
                 ->latest('work_date')
                 ->latest('id')
                 ->paginate(25)
@@ -48,9 +57,11 @@ class OutsideWorkController extends Controller
                     'work_end_date' => $record->work_end_date?->toDateString(),
                     'period' => $record->officialBusinessPeriod()->label(),
                     'location' => $record->location,
-                    'status' => $record->status->value,
-                    'can_review' => $record->employee->requestAwaitsReview($user, $record->status),
-                    'can_return' => $user->isHumanResources() && $record->status === RequestStatus::Endorsed,
+                    'status' => $record->displayStatus(),
+                    'returned' => $record->status === RequestStatus::Returned,
+                    'awaiting_hr' => $record->status === RequestStatus::Endorsed,
+                    'can_review' => $record->canBeReviewedBy($user),
+                    'can_return' => $user->isHumanResources() && $record->status === RequestStatus::Endorsed && $record->canBeReviewedBy($user),
                     'review_notes' => $record->review_notes,
                     'reviewer' => $record->reviewer?->name,
                     'endorser' => $record->endorser?->name,
@@ -79,16 +90,17 @@ class OutsideWorkController extends Controller
             $reviewer = $request->user();
             $employee = Employee::query()->withinReviewAssignment($reviewer)->lockForUpdate()->findOrFail($outsideWork->employee_id);
             $record = OutsideWorkRecord::query()->lockForUpdate()->findOrFail($outsideWork->id);
+            $record->setRelation('employee', $employee);
             $expected = $record->status;
 
-            if (! $employee->requestAwaitsReview($reviewer, $expected)
+            if (! $record->canBeReviewedBy($reviewer)
                 || ($request->validated('decision') === 'return' && $expected !== RequestStatus::Endorsed)) {
                 Inertia::flash('toast', ['type' => 'error', 'message' => __('This request is not awaiting your review.')]);
 
                 return;
             }
 
-            $endorse = $reviewer->endorsesAttendanceRequests() && $request->approved();
+            $endorse = $reviewer->isWorkplaceReviewer() && $request->approved();
             $status = match (true) {
                 $endorse => RequestStatus::Endorsed,
                 $request->validated('decision') === 'return' => RequestStatus::Returned,
@@ -108,7 +120,9 @@ class OutsideWorkController extends Controller
                 'status' => $status->value,
                 'notes' => $notes,
             ]);
-            Inertia::flash('toast', ['type' => 'success', 'message' => __('Official Business request :status.', ['status' => $status->value])]);
+            Inertia::flash('toast', ['type' => 'success', 'message' => $endorse
+                ? __('Official Business request sent to HR for final approval.')
+                : __('Official Business request :status.', ['status' => $status->value])]);
         });
 
         return back();

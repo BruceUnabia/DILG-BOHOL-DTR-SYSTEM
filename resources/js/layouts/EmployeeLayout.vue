@@ -1,17 +1,12 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import { Briefcase, ClipboardPen, FileText, History, House } from '@lucide/vue';
-import { computed } from 'vue';
+import AccountActions from '@/components/AccountActions.vue';
+import NotificationBadge from '@/components/NotificationBadge.vue';
+import { provideNotifications } from '@/composables/useNotifications';
 import AppLogo from '@/components/AppLogo.vue';
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Toaster } from '@/components/ui/sonner';
-import UserInfo from '@/components/UserInfo.vue';
-import UserMenuContent from '@/components/UserMenuContent.vue';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import { dilgThemeEnabled } from '@/lib/dilgTheme';
 import { dashboard } from '@/routes';
@@ -20,14 +15,8 @@ import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 
 const page = usePage();
-const user = computed(() => page.props.auth.user);
-const headerUser = computed(() => ({
-    ...user.value,
-    name:
-        (page.props.employee as { full_name?: string } | undefined)
-            ?.full_name || user.value.name,
-}));
-const { isCurrentUrl } = useCurrentUrl();
+const { countFor } = provideNotifications();
+const { isCurrentOrParentUrl } = useCurrentUrl();
 
 const tabs = [
     { title: 'Home', href: dashboard(), icon: House },
@@ -42,11 +31,11 @@ const tabs = [
     <div class="flex min-h-svh flex-col bg-background">
         <header class="dilg-masthead sticky top-0 z-20 border-b bg-card">
             <div
-                class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:min-h-20 lg:px-8"
+                class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:min-h-20 lg:px-8"
             >
                 <Link
                     :href="dashboard()"
-                    class="flex min-w-0 items-center gap-2 font-semibold lg:shrink-0"
+                    class="flex min-w-0 items-center gap-2 font-semibold"
                 >
                     <AppLogo v-if="dilgThemeEnabled" />
                     <template v-else>
@@ -73,39 +62,42 @@ const tabs = [
                             :href="tab.href"
                             class="dilg-employee-tab dilg-tab-motion flex min-h-14 flex-col items-center gap-1 rounded-lg px-0.5 py-2 text-center text-[11px] leading-tight font-medium wrap-anywhere focus-visible:ring-2 focus-visible:ring-ring sm:text-xs lg:min-h-11 lg:flex-row lg:gap-2 lg:px-3 lg:text-sm"
                             :aria-label="
-                                tab.title === 'DTR'
+                                (tab.title === 'DTR'
                                     ? 'Daily Time Record'
-                                    : tab.title
+                                    : tab.title) +
+                                (countFor(tab.href)
+                                    ? ', ' +
+                                      countFor(tab.href) +
+                                      ' needing attention'
+                                    : '')
                             "
                             :aria-current="
-                                isCurrentUrl(tab.href) ? 'page' : undefined
+                                isCurrentOrParentUrl(tab.href)
+                                    ? 'page'
+                                    : undefined
                             "
                             :class="
-                                isCurrentUrl(tab.href)
+                                isCurrentOrParentUrl(tab.href)
                                     ? 'bg-secondary text-primary'
                                     : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                             "
                         >
-                            <component
-                                :is="tab.icon"
-                                class="size-5 lg:size-4"
-                                aria-hidden="true"
-                            />
+                            <span class="relative">
+                                <component
+                                    :is="tab.icon"
+                                    class="size-5 lg:size-4"
+                                    aria-hidden="true"
+                                />
+                                <NotificationBadge
+                                    :count="countFor(tab.href)"
+                                    class="absolute -top-1.5 left-3 lg:-top-3 lg:left-2"
+                                />
+                            </span>
                             {{ tab.title }}
                         </Link>
                     </div>
                 </nav>
-                <DropdownMenu>
-                    <DropdownMenuTrigger
-                        class="flex min-h-11 max-w-[46%] min-w-0 flex-row-reverse items-center gap-2 rounded-md p-1 hover:bg-accent lg:max-w-48"
-                        aria-label="Account menu"
-                    >
-                        <UserInfo :user="headerUser" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" class="w-56">
-                        <UserMenuContent :user="user" />
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                <AccountActions />
             </div>
         </header>
 

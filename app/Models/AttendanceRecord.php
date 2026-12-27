@@ -111,10 +111,16 @@ class AttendanceRecord extends Model
             ->whereDoesntHave('timeOut', fn (Builder $timeOut) => $timeOut->notVoided());
     }
 
-    public function awaitingMissingTimeOut(): bool
+    /** @return HasMany<CorrectionRequest, $this> */
+    public function pendingTimeOutCorrections(): HasMany
     {
         return $this->correctionRequests()->where('type', CorrectionType::MissingTimeOut)
-            ->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned])->exists();
+            ->whereIn('status', [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned]);
+    }
+
+    public function awaitingMissingTimeOut(): bool
+    {
+        return $this->pending_time_out_corrections_exists ?? $this->pendingTimeOutCorrections()->exists();
     }
 
     /** @return HasOne<CorrectionRequest, $this> */

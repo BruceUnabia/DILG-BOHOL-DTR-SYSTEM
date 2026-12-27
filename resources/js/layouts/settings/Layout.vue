@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import { index as googleDrive } from '@/routes/admin/google-drive';
+import NotificationBadge from '@/components/NotificationBadge.vue';
+import { useNotifications } from '@/composables/useNotifications';
 import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -30,6 +32,7 @@ if (usePage().props.auth.isHumanResources) {
     sidebarNavItems.push({ title: 'Google Drive', href: googleDrive() });
 }
 
+const { countFor } = useNotifications();
 const { isCurrentOrParentUrl } = useCurrentUrl();
 </script>
 
@@ -56,9 +59,24 @@ const { isCurrentOrParentUrl } = useCurrentUrl();
                         ]"
                         as-child
                     >
-                        <Link :href="item.href">
+                        <Link
+                            :href="item.href"
+                            :aria-current="
+                                isCurrentOrParentUrl(item.href)
+                                    ? 'page'
+                                    : undefined
+                            "
+                        >
                             <component :is="item.icon" class="h-4 w-4" />
                             {{ item.title }}
+                            <NotificationBadge
+                                class="ml-auto"
+                                :count="countFor(item.href)"
+                            />
+                            <span v-if="countFor(item.href)" class="sr-only"
+                                >{{ countFor(item.href) }} needing
+                                attention</span
+                            >
                         </Link>
                     </Button>
                 </nav>

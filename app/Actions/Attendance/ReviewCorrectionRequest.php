@@ -33,7 +33,7 @@ class ReviewCorrectionRequest
         return DB::transaction(function () use ($correction, $reviewer, $notes) {
             $this->lockForReview($correction, $reviewer);
 
-            if ($reviewer->endorsesAttendanceRequests()) {
+            if ($reviewer->isOfficeAdmin()) {
                 $previous = $correction->status;
                 $correction->forceFill([
                     'status' => RequestStatus::Endorsed,
@@ -271,7 +271,7 @@ class ReviewCorrectionRequest
     {
         $employee = Employee::query()->withinReviewAssignment($reviewer)->lockForUpdate()->findOrFail($correction->employee_id);
         $current = CorrectionRequest::query()->whereKey($correction->id)->lockForUpdate()->firstOrFail();
-        if ($reviewer->isOfficeAdmin() && $current->attendance_record_id !== null) {
+        if ($reviewer->isWorkplaceReviewer() && $current->attendance_record_id !== null) {
             abort_unless($reviewer->canAccessWorkplace($current->attendanceRecord?->workplace_id), 404);
         }
 

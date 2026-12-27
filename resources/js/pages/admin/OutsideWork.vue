@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { formatDateTime, formatShortDate } from '@/lib/dtr';
 import { index, review } from '@/routes/admin/outside-work';
 import { download } from '@/routes/admin/outside-work/attachments';
-import type { Paginated, RequestStatus } from '@/types/dtr';
+import type { OfficialBusinessStatus, Paginated } from '@/types/dtr';
 
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Official Business', href: index() }] },
@@ -28,8 +28,10 @@ type OutsideWorkRow = {
     endorsed_at: string | null;
     endorsement_notes: string | null;
     location: string;
-    status: RequestStatus;
+    status: OfficialBusinessStatus;
+    returned: boolean;
     can_review: boolean;
+    awaiting_hr: boolean;
     can_return: boolean;
     review_notes: string | null;
     attachments: { id: number; name: string; size: number }[];
@@ -39,18 +41,28 @@ type OutsideWorkRow = {
 
 const props = defineProps<{
     records: Paginated<OutsideWorkRow>;
-    filters: { status?: string };
+    filters: { status?: OfficialBusinessStatus; review: boolean };
 }>();
 
 const status = ref(props.filters.status ?? '');
+const reviewOnly = ref(props.filters.review);
 const expanded = ref<number | null>(null);
 const notes = reactive<Record<number, string>>({});
 
-watch(status, (value) => {
-    router.get(index.url(), value ? { status: value } : {}, {
-        preserveState: true,
-        replace: true,
-    });
+watch([status, reviewOnly], ([value, onlyMine]) => {
+    router.get(
+        index.url(),
+        value
+            ? {
+                  status: value,
+                  review: value === 'awaiting' && onlyMine ? 1 : undefined,
+              }
+            : {},
+        {
+            preserveState: true,
+            replace: true,
+        },
+    );
 });
 
 function decide(
@@ -78,18 +90,34 @@ const auth = usePage().props.auth;
                     Official work done away from the workplace.
                 </p>
             </div>
-            <select
-                v-model="status"
-                class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
-                aria-label="Status"
-            >
-                <option value="">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="endorsed">Awaiting HR</option>
-                <option value="returned">Returned to Admin</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-            </select>
+            <div class="flex flex-wrap items-center gap-3">
+                <label
+                    v-if="
+                        status === 'awaiting' &&
+                        (auth.isHumanResources ||
+                            auth.isClusterHead ||
+                            auth.isOfficeAdmin)
+                    "
+                    class="flex min-h-11 items-center gap-2 text-sm"
+                >
+                    <input
+                        v-model="reviewOnly"
+                        type="checkbox"
+                        class="size-4 accent-primary"
+                    />
+                    Needs my review
+                </label>
+                <select
+                    v-model="status"
+                    class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                    aria-label="Status"
+                >
+                    <option value="">All statuses</option>
+                    <option value="awaiting">Awaiting</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                </select>
+            </div>
         </div>
 
         <div
@@ -131,9 +159,11 @@ const auth = usePage().props.auth;
                             class="p-8 text-center text-muted-foreground"
                         >
                             {{
-                                status
-                                    ? 'No submissions match this status.'
-                                    : 'No submissions.'
+                                reviewOnly && status === 'awaiting'
+                                    ? 'No Official Business requests need your review.'
+                                    : status
+                                      ? 'No submissions match this status.'
+                                      : 'No submissions.'
                             }}
                         </td>
                     </tr>
@@ -188,6 +218,11 @@ const auth = usePage().props.auth;
                                 class="px-4 py-3 max-lg:col-start-2 max-lg:row-start-2 max-lg:justify-self-end"
                             >
                                 <RequestStatusBadge :status="record.status" />
+                                <span
+                                    v-if="record.awaiting_hr"
+                                    class="mt-1 block text-xs text-muted-foreground"
+                                    >HR final approval</span
+                                >
                             </td>
                             <td class="px-4 py-3 max-lg:justify-self-end">
                                 <Button
@@ -260,16 +295,13 @@ const auth = usePage().props.auth;
                                     <template
                                         v-if="
                                             record.reviewer &&
-                                            [
-                                                'returned',
-                                                'approved',
-                                                'rejected',
-                                            ].includes(record.status)
+                                            (record.returned ||
+                                                record.status !== 'awaiting')
                                         "
                                     >
                                         <dt class="text-muted-foreground">
                                             {{
-                                                record.status === 'returned'
+                                                record.returned
                                                     ? 'Returned by'
                                                     : 'Reviewed by'
                                             }}
@@ -323,13 +355,14 @@ const auth = usePage().props.auth;
                                         size="sm"
                                         @click="decide(record, 'approve')"
                                         >{{
-                                            !auth.isHumanResources
-                                                ? 'Endorse'
-                                                : 'Approve'
+                                            auth.isClusterHead
+                                                ? 'Accept and send to HR'
+                                                : auth.isOfficeAdmin
+                                                  ? 'Endorse'
+                                                  : 'Approve'
                                         }}</Button
                                     >
                                     <Button
-                                        v-if="!auth.isClusterHead"
                                         size="sm"
                                         variant="outline"
                                         class="text-red-700 dark:text-red-300"

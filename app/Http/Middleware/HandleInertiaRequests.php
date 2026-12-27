@@ -41,7 +41,10 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $user === null ? null : [...$user->toArray(), 'avatar' => $user->is_active ? $user->avatarUrl() : null],
+                'user' => $user === null ? null : [
+                    ...$user->only(['id', 'name', 'email', 'email_verified_at']),
+                    'avatar' => $user->is_active ? $user->avatarUrl() : null,
+                ],
                 'isAdmin' => $request->user()?->isAdmin() ?? false,
                 'isHumanResources' => $request->user()?->isHumanResources() ?? false,
                 'isOfficeAdmin' => $request->user()?->isOfficeAdmin() ?? false,

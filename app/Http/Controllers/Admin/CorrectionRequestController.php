@@ -21,17 +21,20 @@ class CorrectionRequestController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->validate([
+            'review' => ['nullable', 'boolean'],
             'record' => ['nullable', 'integer', 'min:1'],
             'status' => ['nullable', Rule::enum(RequestStatus::class)],
         ]);
         $user = $request->user();
+        $filters['review'] = $user->can('review-attendance-requests') && $request->boolean('review');
 
         return Inertia::render('admin/Corrections', [
             'requests' => CorrectionRequestResource::collection(
                 CorrectionRequest::query()
                     ->with(['employee.user:id,role', 'employee.defaultWorkplace:id,name', 'attendanceRecord.workplace', 'reviewer:id,name', 'endorser:id,name'])
-                    ->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user))
-                    ->when($user->isOfficeAdmin(), fn (Builder $query) => $query
+                    ->when($filters['review'], fn (Builder $query) => $query->awaitingReviewBy($user),
+                        fn (Builder $query) => $query->whereHas('employee', fn (Builder $employees) => $employees->withinReviewAssignment($user)))
+                    ->when($user->isWorkplaceReviewer(), fn (Builder $query) => $query
                         ->where(fn (Builder $requests) => $requests->whereNull('attendance_record_id')->orWhereHas('attendanceRecord', fn (Builder $records) => $records->where('workplace_id', $user->workplace_id))))
                     ->when($filters['record'] ?? null, fn (Builder $query, int|string $id) => $query->where('attendance_record_id', $id))
                     ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))

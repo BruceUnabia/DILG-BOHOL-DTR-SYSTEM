@@ -56,7 +56,7 @@ test('profile pictures are normalized served privately replaced and removed', fu
     Storage::disk('local')->assertExists($old);
     expect(getimagesizefromstring(Storage::disk('local')->get($old)))->toMatchArray([512, 512, IMAGETYPE_JPEG]);
     $this->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page->where('auth.user.avatar', $url)
-        ->missing('auth.user.profile_picture_path'));
+        ->has('auth.user', 5)->missing('auth.user.profile_picture_path'));
 
     $this->actingAs($other->user)->get($url)->assertForbidden();
     $this->actingAs($otherAdmin)->get($url)->assertForbidden();

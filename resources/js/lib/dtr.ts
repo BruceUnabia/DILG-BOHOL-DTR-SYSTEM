@@ -71,12 +71,6 @@ export function formatMeters(meters: number | null | undefined): string {
         : `${Math.round(meters)} m`;
 }
 
-export function formatBytes(bytes: number): string {
-    return bytes >= 1_048_576
-        ? `${(bytes / 1_048_576).toFixed(2)} MB`
-        : `${Math.round(bytes / 1024)} KB`;
-}
-
 const DEVICE_KEY = 'dtr_device_id';
 
 /**

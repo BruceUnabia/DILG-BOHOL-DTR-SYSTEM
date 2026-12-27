@@ -1,3 +1,5 @@
+export type OfficialBusinessStatus = 'awaiting' | 'approved' | 'rejected';
+
 export type GeofenceStatus = 'within' | 'outside' | 'unverified';
 export type AttendanceTypeValue = 'time_in' | 'time_out';
 export type LocationSource = 'gps' | 'simulated' | 'none';

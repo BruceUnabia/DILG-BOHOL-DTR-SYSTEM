@@ -50,16 +50,17 @@ const form = useForm({
     email: props.employee?.email ?? '',
     position: props.employee?.position ?? '',
     department: props.employee?.department ?? '',
-    default_workplace_id:
-        props.employee?.default_workplace_id ?? props.workplaces[0]?.id ?? null,
+    default_workplace_id: props.employee?.default_workplace_id ?? '',
     is_active: props.employee?.is_active ?? true,
     password: '',
 });
 const recordsAttendance = computed(() =>
     ['employee', 'field_officer', 'opd'].includes(form.role),
 );
-const workplaceRequired = computed(() =>
-    ['admin', 'cluster_head', 'field_officer'].includes(form.role),
+const workplaceRequired = computed(
+    () =>
+        ['admin', 'cluster_head', 'field_officer'].includes(form.role) ||
+        (!props.employee && form.role === 'opd'),
 );
 
 function submit(): void {
@@ -170,14 +171,24 @@ function submit(): void {
                 </div>
 
                 <div v-if="form.role !== 'pd'" class="grid gap-1.5">
-                    <Label for="default_workplace_id">Default workplace</Label>
+                    <Label for="default_workplace_id">
+                        Default workplace{{
+                            workplaceRequired ? ' (required)' : ''
+                        }}
+                    </Label>
                     <select
                         id="default_workplace_id"
                         v-model="form.default_workplace_id"
                         :required="workplaceRequired"
                         class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
                     >
-                        <option :value="null">None</option>
+                        <option value="" :disabled="workplaceRequired">
+                            {{
+                                workplaceRequired
+                                    ? 'Select a workplace'
+                                    : 'None'
+                            }}
+                        </option>
                         <option
                             v-for="workplace in workplaces"
                             :key="workplace.id"

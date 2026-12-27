@@ -64,6 +64,7 @@ type Props = {
     scannedCode: string | null;
     canRequestCode: boolean;
     isOpd: boolean;
+    requiresMissingTimeOutCorrection: boolean;
     awaitingTimeOut: boolean;
     accessRequest: {
         id: number;
@@ -231,7 +232,10 @@ const fieldOfficerToday = computed(() =>
         : null,
 );
 const needsCorrection = computed(
-    () => !!missedTimeIn.value && props.isOpd && !props.awaitingTimeOut,
+    () =>
+        !!missedTimeIn.value &&
+        props.requiresMissingTimeOutCorrection &&
+        !props.awaitingTimeOut,
 );
 const wrongPeriod = computed(
     () =>
@@ -555,10 +559,16 @@ onMounted(() => {
                 <p class="text-sm text-muted-foreground">
                     Missing time-out for
                     {{ formatShortDate(missedTimeIn.effective_at) }}. This shift
-                    will count toward your DTR after HR approval.
-                    <span v-if="awaitingTimeOut"
-                        >Your correction is under review.</span
-                    >
+                    will count toward your DTR after
+                    {{ fieldOfficerAttendance ? 'Cluster Head' : 'HR' }}
+                    approval.
+                    <span v-if="awaitingTimeOut">
+                        Your correction is under review.
+                        <template v-if="!fieldOfficerFinished"
+                            >You can time in without waiting for
+                            approval.</template
+                        >
+                    </span>
                     <span v-else-if="needsCorrection"
                         >Submit a correction to time in today.</span
                     >
@@ -644,7 +654,14 @@ onMounted(() => {
                                 {{ formatDateTime(accessRequest.created_at) }}
                             </p>
                             <p v-else class="text-xs text-muted-foreground">
-                                Request one entry from your Cluster Head or HR.
+                                Request one entry from
+                                {{
+                                    fieldOfficerAttendance
+                                        ? 'your Cluster Head'
+                                        : isOpd
+                                          ? 'HR'
+                                          : 'your Cluster Head or HR'
+                                }}.
                             </p>
                         </div>
                     </div>
@@ -687,9 +704,16 @@ onMounted(() => {
                     <DialogHeader>
                         <DialogTitle>Request an access code</DialogTitle>
                         <DialogDescription
-                            >Your Cluster Head or HR can approve one time-in or
-                            time-out at {{ employee.workplace }}. The code will
-                            appear on this page.</DialogDescription
+                            >{{
+                                fieldOfficerAttendance
+                                    ? 'Your Cluster Head'
+                                    : isOpd
+                                      ? 'HR'
+                                      : 'Your Cluster Head or HR'
+                            }}
+                            can approve one time-in or time-out at
+                            {{ employee.workplace }}. The code will appear on
+                            this page.</DialogDescription
                         >
                     </DialogHeader>
                     <Form

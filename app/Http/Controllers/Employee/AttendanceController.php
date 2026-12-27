@@ -169,13 +169,13 @@ class AttendanceController extends Controller
             'rows' => $report->rows($employee, $start, $end),
             'filters' => ['date_from' => $start->toDateString(), 'date_to' => $end->toDateString()],
             'period' => $report->periodLabel($start, $end),
-            'canDownload' => $request->user()->role !== UserRole::FieldOfficer,
+            'canDownload' => $request->user()->role === UserRole::Employee,
         ]);
     }
 
     public function downloadDailyTimeRecord(DailyTimeRecordRequest $request, DailyTimeRecord $report): HttpResponse
     {
-        abort_if($request->user()->role === UserRole::FieldOfficer, 403);
+        abort_unless($request->user()->role === UserRole::Employee, 403);
 
         $employee = $this->employee($request);
         [$start, $end] = $request->dateRange();

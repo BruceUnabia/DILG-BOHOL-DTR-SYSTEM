@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import NotificationBadge from '@/components/NotificationBadge.vue';
+import { useNotifications } from '@/composables/useNotifications';
 import {
     SidebarGroup,
     SidebarGroupLabel,
@@ -10,7 +13,7 @@ import {
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import type { NavItem } from '@/types';
 
-withDefaults(
+const props = withDefaults(
     defineProps<{
         items: NavItem[];
         label?: string;
@@ -18,22 +21,48 @@ withDefaults(
     { label: 'Platform' },
 );
 
-const { isCurrentUrl } = useCurrentUrl();
+const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
+const { countFor } = useNotifications();
+const links = computed(() =>
+    props.items.map((item) => ({
+        ...item,
+        count: countFor(item.href),
+        isActive: item.exact
+            ? isCurrentUrl(item.href)
+            : isCurrentOrParentUrl(item.href),
+    })),
+);
 </script>
 
 <template>
     <SidebarGroup class="px-2 py-0">
         <SidebarGroupLabel>{{ label }}</SidebarGroupLabel>
         <SidebarMenu>
-            <SidebarMenuItem v-for="item in items" :key="item.title">
+            <SidebarMenuItem v-for="item in links" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isCurrentUrl(item.href)"
+                    :is-active="item.isActive"
                     :tooltip="item.title"
                 >
-                    <Link :href="item.href">
+                    <Link
+                        :href="item.href"
+                        :aria-label="
+                            item.count
+                                ? item.title +
+                                  ', ' +
+                                  item.count +
+                                  ' needing attention'
+                                : item.title
+                        "
+                        class="relative"
+                        :aria-current="item.isActive ? 'page' : undefined"
+                    >
                         <component :is="item.icon" />
-                        <span>{{ item.title }}</span>
+                        <span class="truncate">{{ item.title }}</span>
+                        <NotificationBadge
+                            :count="item.count"
+                            class="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:h-3.5 group-data-[collapsible=icon]:min-w-3.5 group-data-[collapsible=icon]:px-0.5 group-data-[collapsible=icon]:text-[9px]"
+                        />
                     </Link>
                 </SidebarMenuButton>
             </SidebarMenuItem>

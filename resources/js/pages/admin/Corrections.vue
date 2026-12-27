@@ -24,25 +24,31 @@ defineOptions({
 
 const props = defineProps<{
     requests: ResourcePage<CorrectionRequest>;
-    filters: { status?: string; record?: number | string };
+    filters: { review: boolean; status?: string; record?: number | string };
 }>();
 
 const statuses = {
     pending: { label: 'Awaiting Review', tone: 'yellow' },
-    endorsed: { label: 'Awaiting HR Approval', tone: 'blue' },
+    endorsed: { label: 'Endorsed', tone: 'blue' },
     returned: { label: 'Returned for Review', tone: 'violet' },
     approved: { label: 'Approved', tone: 'green' },
     rejected: { label: 'Rejected', tone: 'red' },
 } satisfies Record<RequestStatus, { label: string; tone: BadgeTone }>;
 
 const processing = ref<number | null>(null);
-const status = ref(props.filters.status ?? '');
+const status = ref(
+    props.filters.review ? 'review' : (props.filters.status ?? ''),
+);
 const notes = reactive<Record<number, string>>({});
 
 watch(status, (value) => {
     router.get(
         index.url(),
-        { record: props.filters.record, status: value || undefined },
+        {
+            record: props.filters.record,
+            status: value === 'review' ? undefined : value || undefined,
+            review: value === 'review' ? 1 : undefined,
+        },
         {
             preserveState: true,
             replace: true,
@@ -141,6 +147,16 @@ const auth = usePage().props.auth;
                 aria-label="Status"
             >
                 <option value="">All statuses</option>
+                <option
+                    v-if="
+                        auth.isClusterHead ||
+                        auth.isOfficeAdmin ||
+                        auth.isHumanResources
+                    "
+                    value="review"
+                >
+                    Needs my review
+                </option>
                 <option v-for="(item, key) in statuses" :key="key" :value="key">
                     {{ item.label }}
                 </option>
@@ -162,7 +178,11 @@ const auth = usePage().props.auth;
             v-if="requests.data.length === 0"
             class="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground"
         >
-            No correction requests.
+            {{
+                filters.review
+                    ? 'No corrections need your review.'
+                    : 'No correction requests.'
+            }}
         </p>
 
         <section
@@ -413,7 +433,6 @@ const auth = usePage().props.auth;
                         /></label>
                         <div class="flex gap-2">
                             <Button
-                                v-if="!auth.isClusterHead"
                                 variant="outline"
                                 class="text-red-700 dark:text-red-300"
                                 :disabled="processing !== null"
@@ -424,9 +443,7 @@ const auth = usePage().props.auth;
                                 :disabled="processing !== null"
                                 @click="decide(request, 'approve')"
                                 >{{
-                                    auth.isHumanResources
-                                        ? 'Approve'
-                                        : 'Endorse'
+                                    auth.isOfficeAdmin ? 'Endorse' : 'Approve'
                                 }}</Button
                             >
                             <Button

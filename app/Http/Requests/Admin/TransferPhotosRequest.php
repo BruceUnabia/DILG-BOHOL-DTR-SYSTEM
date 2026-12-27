@@ -17,9 +17,9 @@ class TransferPhotosRequest extends FormRequest
     {
         return [
             'trigger' => ['required', Rule::in(['manual', 'filtered', 'retry'])],
-            'employee_id' => ['exclude_unless:trigger,filtered', 'nullable', 'required_without_all:workplace_id,date_from,date_to', 'integer', 'exists:employees,id'],
-            'workplace_id' => ['exclude_unless:trigger,filtered', 'nullable', 'integer', 'exists:workplaces,id'],
-            'date_from' => ['exclude_unless:trigger,filtered', 'nullable', 'date_format:Y-m-d'],
+            'employee_id' => ['prohibited'],
+            'workplace_id' => ['prohibited'],
+            'date_from' => ['exclude_unless:trigger,filtered', 'required_without:date_to', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['exclude_unless:trigger,filtered', 'nullable', 'date_format:Y-m-d', Rule::when($this->filled('date_from'), 'after_or_equal:date_from')],
         ];
     }
@@ -27,6 +27,6 @@ class TransferPhotosRequest extends FormRequest
     /** @return array<string,string> */
     public function messages(): array
     {
-        return ['employee_id.required_without_all' => 'Choose an employee, workplace or date for a filtered transfer.'];
+        return ['date_from.required_without' => 'Choose a start or end date.'];
     }
 }

@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Enums\RequestStatus;
+use App\Enums\UserRole;
 use Database\Factories\AccessCodeRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -59,6 +61,20 @@ class AccessCodeRequest extends Model
     public function accessCode(): BelongsTo
     {
         return $this->belongsTo(AccessCode::class);
+    }
+
+    /** @param Builder<AccessCodeRequest> $query */
+    public function scopeForReviewer(Builder $query, User $reviewer): void
+    {
+        if ($reviewer->isClusterHead()) {
+            $query->where('workplace_id', $reviewer->workplace_id)
+                ->whereRelation('employee', 'default_workplace_id', $reviewer->workplace_id)
+                ->whereHas('employee.user', fn (Builder $user) => $user->whereIn('role', [UserRole::Employee, UserRole::FieldOfficer]));
+        } elseif ($reviewer->isHumanResources()) {
+            $query->whereDoesntHave('employee.user', fn (Builder $user) => $user->where('role', UserRole::FieldOfficer));
+        } else {
+            $query->whereRaw('1 = 0');
+        }
     }
 
     public function displayStatus(): string

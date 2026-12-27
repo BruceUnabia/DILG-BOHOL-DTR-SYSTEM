@@ -124,6 +124,26 @@ test('a cluster head cannot see or decide another workplace’s tickets or revok
     expect($code->fresh()->revoked_at)->toBeNull();
 });
 
+test('Field Officer and OPD codes go to their own reviewer even when sharing an office', function () {
+    $field = employeeAt();
+    $field->user->update(['role' => UserRole::FieldOfficer]);
+    $opd = employeeAt($field->defaultWorkplace);
+    $opd->user->update(['role' => UserRole::Opd]);
+    $fieldRequest = AccessCodeRequest::factory()->for($field)->create();
+    $opdRequest = AccessCodeRequest::factory()->for($opd)->create();
+    $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $field->default_workplace_id]);
+    $hr = User::factory()->humanResources()->create();
+
+    foreach ([[$head, $fieldRequest, $opdRequest, $hr], [$hr, $opdRequest, $fieldRequest, $head]] as [$reviewer, $assigned, $other, $unassigned]) {
+        $this->actingAs($reviewer)->get(route('admin.access-codes.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('pendingCount', 1)->where('requests.data.0.id', $assigned->id));
+        $this->post(route('admin.access-codes.review', $other), ['decision' => 'reject'])->assertNotFound();
+        $this->post(route('admin.access-codes.review', $assigned), ['decision' => 'approve'])->assertRedirect();
+        expect($assigned->refresh()->reviewed_by)->toBe($reviewer->id);
+        $this->actingAs($unassigned)->post(route('admin.access-codes.revoke', $assigned->accessCode))->assertNotFound();
+    }
+});
+
 test('office admins and directors cannot grant codes', function (UserRole $role) {
     $ticket = AccessCodeRequest::factory()->create();
     $user = User::factory()->create(['role' => $role, 'workplace_id' => $ticket->workplace_id]);

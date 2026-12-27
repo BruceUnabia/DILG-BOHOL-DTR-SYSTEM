@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Concerns\Models\HasAttendanceReview;
 use App\Enums\OfficialBusinessPeriod;
 use App\Enums\RequestStatus;
+use App\Enums\UserRole;
 use Database\Factories\OutsideWorkRecordFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -38,6 +40,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['employee_id', 'activity_name', 'reason', 'work_date', 'work_end_date', 'start_time', 'end_time', 'period', 'location', 'remarks'])]
 class OutsideWorkRecord extends Model
 {
+    use HasAttendanceReview;
+
     /** @use HasFactory<OutsideWorkRecordFactory> */
     use HasFactory;
 
@@ -62,6 +66,33 @@ class OutsideWorkRecord extends Model
             'reviewed_at' => 'datetime',
             'endorsed_at' => 'datetime',
         ];
+    }
+
+    public const AWAITING = [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned];
+
+    /** @return list<RequestStatus> */
+    private static function reviewableStatuses(UserRole $role, UserRole $reviewer): array
+    {
+        if ($role !== UserRole::FieldOfficer) {
+            return $role->reviewableStatusesFor($reviewer);
+        }
+
+        return match ($reviewer) {
+            UserRole::ClusterHead => [RequestStatus::Pending, RequestStatus::Returned],
+            UserRole::HumanResources => [RequestStatus::Endorsed],
+            default => [],
+        };
+    }
+
+    public function canBeReviewedBy(User $reviewer): bool
+    {
+        return $reviewer->canAccessWorkplace($this->employee->default_workplace_id)
+            && in_array($this->status, self::reviewableStatuses($this->employee->attendanceRole(), $reviewer->role), true);
+    }
+
+    public function displayStatus(): string
+    {
+        return in_array($this->status, self::AWAITING, true) ? 'awaiting' : $this->status->value;
     }
 
     /** @return HasMany<OutsideWorkAttachment, $this> */
