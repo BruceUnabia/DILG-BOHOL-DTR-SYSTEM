@@ -2,6 +2,16 @@
 
 | Session date | Summary |
 | --- | --- |
+| 2026-12-27 | Added a [DILG Bohol login preview](dilg-login-preview.html) with [desktop](dilg-login-desktop.png) and [mobile](dilg-login-mobile.png) screenshots. The live sign-in page remains unchanged. |
+| 2026-12-27 | Field Officer Official Business requests now go to the assigned Cluster Head first. Acceptance sends the request to HR for final review. The status stays Awaiting until a final decision, and only HR approval credits the DTR. |
+| 2026-12-27 | Cluster Heads decide attendance corrections and access code requests for their assigned Field Officers. HR handles OPD requests directly. |
+| 2026-12-27 | Field Officers and OPD employees must file corrections for missed time-outs from previous workdays before timing in. They can resume attendance immediately after filing. Previous shifts count only after approval. |
+| 2026-12-27 | Required a workplace when creating OPD accounts. OPD employees and Field Officers can view their own DTR but cannot download or print it through the system. |
+| 2026-12-27 | Added a searchable Users directory for Cluster Heads to view assigned Field Officers, today's attendance, and access code status. Updated the workplace details and QR code layout. |
+| 2026-12-27 | Added role-based notifications and navigation badges. Kept the active section highlighted on detail pages. |
+| 2026-12-27 | Simplified Google Drive photo transfers across all workplaces. HR can monitor Failed Transfer, Not Transferred, and Transferred without selecting employees or workplaces. |
+| 2026-12-27 | Removed unused layouts, components, and helpers. Reduced account and Google Drive data sent to the browser. |
+| 2026-12-26 | Updated employee account navigation and page layouts for mobile and desktop screens. |
 | 2026-12-23 | OPD employees can time in after filing a missing time-out for a previous day. That shift counts toward the DTR only after HR approval. |
 | 2026-12-23 | Blocked duplicate and overlapping corrections at submission and rechecked attendance before HR approval. Added a filter for possible duplicate punches. |
 | 2026-12-23 | Added AM/PM controls and correction warnings for Field Officers. Blocked new access code requests and approvals once their attendance is complete for the day. |
