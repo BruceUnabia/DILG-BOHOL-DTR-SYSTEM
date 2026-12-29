@@ -48,7 +48,7 @@ class EmployeeRequest extends FormRequest
     {
         /** @var Employee|null $employee */
         $employee = $this->route('employee');
-        $attendanceRoles = [UserRole::Employee->value, UserRole::FieldOfficer->value, UserRole::Opd->value];
+        $attendanceRoles = [UserRole::Employee->value, UserRole::FieldOfficer->value, UserRole::ProgramCoordinator->value];
         $roles = $employee === null
             ? [...$attendanceRoles, UserRole::Admin->value, UserRole::ClusterHead->value, UserRole::ProvincialDirector->value]
             : $attendanceRoles;
@@ -67,7 +67,7 @@ class EmployeeRequest extends FormRequest
             'department' => ['nullable', 'string', 'max:255'],
             'default_workplace_id' => [
                 Rule::requiredIf(in_array($role, [UserRole::Admin->value, UserRole::ClusterHead->value, UserRole::FieldOfficer->value], true)
-                    || ($employee === null && $role === UserRole::Opd->value)),
+                    || ($employee === null && $role === UserRole::ProgramCoordinator->value)),
                 'nullable', 'integer', Rule::exists('workplaces', 'id'),
             ],
             'is_active' => ['boolean'],

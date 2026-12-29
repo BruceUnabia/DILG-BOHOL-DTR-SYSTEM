@@ -17,7 +17,7 @@ import {
 } from '@/routes/admin/employees';
 
 defineOptions({
-    layout: { breadcrumbs: [{ title: 'Employees', href: index() }] },
+    layout: { breadcrumbs: [{ title: 'Accounts', href: index() }] },
 });
 
 const props = defineProps<{
@@ -44,7 +44,7 @@ const props = defineProps<{
 }>();
 
 const form = useForm({
-    role: props.employee?.role ?? 'opd',
+    role: props.employee?.role ?? 'pc',
     full_name: props.employee?.full_name ?? '',
     employee_code: props.employee?.employee_code ?? '',
     email: props.employee?.email ?? '',
@@ -55,12 +55,12 @@ const form = useForm({
     password: '',
 });
 const recordsAttendance = computed(() =>
-    ['employee', 'field_officer', 'opd'].includes(form.role),
+    ['employee', 'field_officer', 'pc'].includes(form.role),
 );
 const workplaceRequired = computed(
     () =>
         ['admin', 'cluster_head', 'field_officer'].includes(form.role) ||
-        (!props.employee && form.role === 'opd'),
+        (!props.employee && form.role === 'pc'),
 );
 
 function submit(): void {
@@ -77,7 +77,7 @@ function submit(): void {
         <Head
             :title="employee ? `Edit ${employee.full_name}` : 'New account'"
         />
-        <h1 class="text-xl font-semibold tracking-tight">
+        <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
             {{ employee ? `Edit ${employee.full_name}` : 'New account' }}
         </h1>
 
@@ -127,12 +127,15 @@ function submit(): void {
                 <label class="grid gap-1.5 text-sm">
                     Role
                     <select
+                        id="role"
+                        aria-describedby="role-error"
+                        :aria-invalid="!!form.errors.role"
                         v-model="form.role"
                         class="h-9 rounded-md border border-input bg-transparent px-2"
                     >
                         <option value="employee">Employee</option>
                         <option value="field_officer">Field Officer</option>
-                        <option value="opd">OPD</option>
+                        <option value="pc">PC (Program Coordinator)</option>
                         <option v-if="!employee" value="cluster_head">
                             Cluster Head
                         </option>
@@ -143,30 +146,51 @@ function submit(): void {
                             Provincial Director
                         </option>
                     </select>
-                    <InputError :message="form.errors.role" />
+                    <InputError id="role-error" :message="form.errors.role" />
                 </label>
 
                 <div v-if="recordsAttendance" class="grid gap-1.5">
                     <Label for="employee_code">Employee code</Label>
                     <Input
                         id="employee_code"
+                        aria-describedby="employee_code-error"
+                        :aria-invalid="!!form.errors.employee_code"
                         v-model="form.employee_code"
                         placeholder="EMP-004"
                         required
                     />
-                    <InputError :message="form.errors.employee_code" />
+                    <InputError
+                        id="employee_code-error"
+                        :message="form.errors.employee_code"
+                    />
                 </div>
 
                 <div v-if="recordsAttendance" class="contents">
                     <div class="grid gap-1.5">
                         <Label for="position">Position</Label>
-                        <Input id="position" v-model="form.position" />
-                        <InputError :message="form.errors.position" />
+                        <Input
+                            id="position"
+                            aria-describedby="position-error"
+                            :aria-invalid="!!form.errors.position"
+                            v-model="form.position"
+                        />
+                        <InputError
+                            id="position-error"
+                            :message="form.errors.position"
+                        />
                     </div>
                     <div class="grid gap-1.5">
                         <Label for="department">Department</Label>
-                        <Input id="department" v-model="form.department" />
-                        <InputError :message="form.errors.department" />
+                        <Input
+                            id="department"
+                            aria-describedby="department-error"
+                            :aria-invalid="!!form.errors.department"
+                            v-model="form.department"
+                        />
+                        <InputError
+                            id="department-error"
+                            :message="form.errors.department"
+                        />
                     </div>
                 </div>
 
@@ -178,6 +202,8 @@ function submit(): void {
                     </Label>
                     <select
                         id="default_workplace_id"
+                        aria-describedby="default_workplace_id-error"
+                        :aria-invalid="!!form.errors.default_workplace_id"
                         v-model="form.default_workplace_id"
                         :required="workplaceRequired"
                         class="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
@@ -197,11 +223,16 @@ function submit(): void {
                             {{ workplace.name }}
                         </option>
                     </select>
-                    <InputError :message="form.errors.default_workplace_id" />
+                    <InputError
+                        id="default_workplace_id-error"
+                        :message="form.errors.default_workplace_id"
+                    />
                 </div>
 
                 <div class="flex items-end">
-                    <label class="flex items-center gap-2 text-sm">
+                    <label
+                        class="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm"
+                    >
                         <Checkbox v-model="form.is_active" />
                         Active account
                     </label>
@@ -211,13 +242,24 @@ function submit(): void {
             <div class="grid gap-4 sm:grid-cols-2">
                 <div class="grid gap-1.5">
                     <Label for="full_name">Full name</Label>
-                    <Input id="full_name" v-model="form.full_name" required />
-                    <InputError :message="form.errors.full_name" />
+                    <Input
+                        id="full_name"
+                        aria-describedby="full_name-error"
+                        :aria-invalid="!!form.errors.full_name"
+                        v-model="form.full_name"
+                        required
+                    />
+                    <InputError
+                        id="full_name-error"
+                        :message="form.errors.full_name"
+                    />
                 </div>
                 <div class="grid gap-1.5">
                     <Label for="email">Login email</Label>
                     <Input
                         id="email"
+                        aria-describedby="email-error"
+                        :aria-invalid="!!form.errors.email"
                         v-model="form.email"
                         type="email"
                         :required="!!employee"
@@ -226,7 +268,7 @@ function submit(): void {
                         Leave blank to generate an internal sign-in address.
                         Internal addresses cannot receive email.
                     </p>
-                    <InputError :message="form.errors.email" />
+                    <InputError id="email-error" :message="form.errors.email" />
                 </div>
 
                 <div class="grid gap-1.5">
@@ -237,11 +279,16 @@ function submit(): void {
                     }}</Label>
                     <PasswordInput
                         id="password"
+                        aria-describedby="password-error"
+                        :aria-invalid="!!form.errors.password"
                         v-model="form.password"
                         autocomplete="new-password"
                         :required="!employee"
                     />
-                    <InputError :message="form.errors.password" />
+                    <InputError
+                        id="password-error"
+                        :message="form.errors.password"
+                    />
                 </div>
             </div>
             <div class="flex flex-wrap justify-end gap-2 border-t pt-4">

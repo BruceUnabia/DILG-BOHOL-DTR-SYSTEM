@@ -5,8 +5,8 @@ defineProps<{
 </script>
 
 <template>
-    <div v-show="message">
-        <p class="text-sm text-red-700 dark:text-red-300">
+    <div v-show="message" role="alert" class="min-w-0">
+        <p class="text-sm leading-5 font-medium wrap-anywhere text-destructive">
             {{ message }}
         </p>
     </div>

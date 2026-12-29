@@ -4,11 +4,23 @@ namespace App\Concerns\Models;
 
 use App\Enums\RequestStatus;
 use App\Enums\UserRole;
+use App\Models\OutsideWorkRecord;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 
 trait HasAttendanceReview
 {
+    /** @return array{review_stage: ?string, endorsed_at: ?string, reviewed_at: ?string, rejection_reason: ?string} */
+    public function employeeProgress(UserRole $role): array
+    {
+        return [
+            'review_stage' => $this->status->reviewStage($role, $this instanceof OutsideWorkRecord),
+            'endorsed_at' => $this->endorsed_at?->toIso8601String(),
+            'reviewed_at' => $this->status === RequestStatus::Endorsed ? null : $this->reviewed_at?->toIso8601String(),
+            'rejection_reason' => $this->status === RequestStatus::Rejected ? $this->rejection_reason : null,
+        ];
+    }
+
     /** @return list<RequestStatus> */
     private static function reviewableStatuses(UserRole $role, UserRole $reviewer): array
     {
@@ -25,7 +37,7 @@ trait HasAttendanceReview
         }
 
         $query->where(function (Builder $requests) use ($reviewer) {
-            foreach ([UserRole::Employee, UserRole::FieldOfficer, UserRole::Opd] as $role) {
+            foreach ([UserRole::Employee, UserRole::FieldOfficer, UserRole::ProgramCoordinator] as $role) {
                 $statuses = self::reviewableStatuses($role, $reviewer->role);
                 if ($statuses === []) {
                     continue;

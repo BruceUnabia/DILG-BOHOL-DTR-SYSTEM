@@ -3,11 +3,14 @@
 use App\Enums\AttendanceType;
 use App\Enums\GeofenceStatus;
 use App\Enums\LocationSource;
+use App\Enums\UserRole;
+use App\Models\AccessCode;
 use App\Models\AttendanceRecord;
 use App\Models\Device;
 use App\Models\User;
 use App\Models\Workplace;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
     Storage::fake('local');
@@ -76,10 +79,37 @@ test('a scan unlocks only one submission', function () {
         ->assertJsonValidationErrors('code');
 });
 
+test('an earlier workplace scan cannot close a new time-in until the employee scans again', function () {
+    $this->travelTo(now()->setTime(8, 0));
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
+    $qr = AccessCode::factory()->permanentFor($employee->defaultWorkplace)->create();
+    $location = insideLocation($employee->defaultWorkplace);
+
+    $this->actingAs($employee->user)->postJson(route('attendance.access'), ['code' => $qr->token])->assertOk();
+    $earlierTicket = session('dtr.attendance_ticket');
+    $this->postJson(route('attendance.access'), ['code' => $qr->token])->assertOk();
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_in', 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertCreated();
+
+    $this->withSession(['dtr.attendance_ticket' => $earlierTicket])->postJson(route('attendance.store'), [
+        'type' => 'time_out', 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertUnprocessable()->assertJsonValidationErrors('code');
+    expect(AttendanceRecord::sole()->type)->toBe(AttendanceType::TimeIn);
+
+    $this->postJson(route('attendance.access'), ['code' => $qr->token])->assertOk();
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_out', 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertCreated();
+    expect($employee->openTimeIn())->toBeNull();
+});
+
 test('the scan ticket expires after the configured minutes', function () {
+    $this->travelTo(now()->setTime(8, 0));
     $employee = employeeAt();
     scanWorkplaceCode($this, $employee);
-    $this->travel(config('dtr.attendance_ticket_minutes') + 1)->minutes();
+    $this->travel(config('dtr.attendance_ticket_minutes'))->minutes();
 
     $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])
         ->assertUnprocessable()
@@ -134,8 +164,10 @@ test('a time-out closes the open time-in, after which a new time-in is allowed',
     $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320), 'type' => 'time_in', ...insideLocation($employee->defaultWorkplace)])->assertCreated();
 });
 
-test('attendance outside the geofence is accepted and flagged', function () {
+test('attendance outside the geofence is accepted and flagged privately', function (UserRole $role) {
+    $this->travelTo(now()->setTime(8, 10));
     $employee = employeeAt();
+    $employee->user->update(['role' => $role]);
     scanWorkplaceCode($this, $employee);
 
     $this->postJson(route('attendance.store'), ['photo' => fakeSelfie(320, 320),
@@ -146,12 +178,27 @@ test('attendance outside the geofence is accepted and flagged', function () {
     ])
         ->assertCreated()
         ->assertJsonMissingPath('data.geofence_status')
-        ->assertJsonMissingPath('data.distance_meters');
+        ->assertJsonMissingPath('data.distance_meters')
+        ->assertJsonMissingPath('data.geofence_radius_meters')
+        ->assertJsonMissingPath('data.latitude')
+        ->assertJsonMissingPath('data.longitude');
 
     expect(AttendanceRecord::sole())
         ->geofence_status->toBe(GeofenceStatus::Outside)
         ->distance_meters->toBeGreaterThan(1_000);
-});
+
+    $record = AttendanceRecord::sole();
+    $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->where('recent.0.id', $record->id)
+        ->missing('recent.0.geofence_status')->missing('recent.0.distance_meters')->missing('recent.0.geofence_radius_meters'));
+    $this->get(route('attendance.history'))->assertInertia(fn (Assert $page) => $page
+        ->where('records.data.0.id', $record->id)
+        ->missing('records.data.0.geofence_status')->missing('records.data.0.distance_meters')->missing('records.data.0.geofence_radius_meters'));
+
+    $hr = User::factory()->create(['role' => UserRole::HumanResources]);
+    $this->actingAs($hr)->get(route('admin.attendance.show', $record))->assertInertia(fn (Assert $page) => $page
+        ->where('record.geofence_status', 'outside'));
+})->with([UserRole::Employee, UserRole::FieldOfficer, UserRole::ProgramCoordinator]);
 
 test('denied or unavailable location is recorded as unverified', function () {
     $employee = employeeAt();

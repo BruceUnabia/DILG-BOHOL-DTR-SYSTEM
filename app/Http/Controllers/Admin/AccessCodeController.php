@@ -31,15 +31,21 @@ class AccessCodeController extends Controller
         $tickets = AccessCodeRequest::query()->forReviewer($user)
             ->when($workplace, fn (Builder $query) => $query->where('workplace_id', $workplace));
 
+        $pendingCount = (clone $tickets)->where('status', RequestStatus::Pending)->count();
+        $page = max(1, $request->integer('page'));
+        if (! $history) {
+            $page = min($page, max(1, (int) ceil($pendingCount / 15)));
+        }
+
         return Inertia::render('admin/access-codes/Index', [
             'history' => $history,
             'workplace' => $workplace,
             'validHours' => config()->integer('dtr.access_code_ttl_hours'),
-            'pendingCount' => (clone $tickets)->where('status', RequestStatus::Pending)->count(),
+            'pendingCount' => $pendingCount,
             'requests' => $tickets->with(['employee:id,user_id,full_name,employee_code,default_workplace_id', 'employee.defaultWorkplace:id,name', 'employee.user:id,profile_picture_path', 'workplace:id,name', 'reviewer:id,name', 'accessCode'])
                 ->where('status', $history ? '!=' : '=', RequestStatus::Pending)
                 ->when($history, fn (Builder $query) => $query->latest('reviewed_at')->latest('id'), fn (Builder $query) => $query->oldest('id'))
-                ->paginate(15)->withQueryString()
+                ->paginate(15, page: $page, total: $history ? null : $pendingCount)->withQueryString()
                 ->through(fn (AccessCodeRequest $ticket) => [
                     'id' => $ticket->id,
                     'employee' => $ticket->employee->full_name,
@@ -99,7 +105,12 @@ class AccessCodeController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $approved ? 'Code sent to the employee’s attendance page.' : 'Request rejected.']);
 
-        return to_route('admin.access-codes.index', $request->only('workplace'));
+        $filters = $request->only('workplace');
+        if ($request->integer('page') > 1) {
+            $filters['page'] = $request->integer('page');
+        }
+
+        return to_route('admin.access-codes.index', $filters);
     }
 
     public function show(Request $request, AccessCode $accessCode): Response

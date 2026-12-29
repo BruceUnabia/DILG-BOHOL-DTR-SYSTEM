@@ -31,7 +31,7 @@ const classes = computed(() => toneClasses[props.tone]);
 
 <template>
     <span
-        class="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset"
+        class="inline-flex min-h-6 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ring-inset"
         :class="classes"
     >
         <span

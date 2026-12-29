@@ -3,6 +3,7 @@
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
@@ -28,6 +29,80 @@ function sessionCookiesFrom(TestResponse $response): array
         ->mapWithKeys(fn ($cookie) => [$cookie->getName() => $cookie->getValue()])
         ->all();
 }
+
+test('HR credential changes end remembered sessions and cancel outstanding recovery links', function (string $field, string $value) {
+    $employee = employeeAt();
+    $user = $employee->user;
+    $token = Password::createToken($user);
+    $remember = Auth::guard('web')->getRecallerName();
+    $cookies = sessionCookiesFrom(requestWithSessionCookies($this, 'POST', route('login.store'), [
+        'email' => $user->email, 'password' => 'password', 'remember' => true,
+    ])->assertCookie($remember));
+    $payload = $employee->only(['full_name', 'employee_code', 'default_workplace_id', 'is_active']);
+    $hr = User::factory()->humanResources()->create();
+    $hrCookies = sessionCookiesFrom(requestWithSessionCookies($this, 'POST', route('login.store'), [
+        'email' => $hr->email, 'password' => 'password',
+    ])->assertRedirect());
+
+    requestWithSessionCookies($this, 'PUT', route('admin.employees.update', $employee), [
+        ...$payload, 'email' => $user->email, $field => $value,
+    ], $hrCookies)->assertSessionHasNoErrors()->assertRedirectToRoute('admin.employees.index');
+
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertRedirectToRoute('login');
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: [$remember => $cookies[$remember]])->assertRedirectToRoute('login');
+    expect(Password::tokenExists($user, $token))->toBeFalse();
+})->with(['password reset' => ['password', 'new-password'], 'email replacement' => ['email', 'replacement@example.test']]);
+
+test('a password change keeps the current browser signed in with a fresh session and retires earlier credentials', function () {
+    $user = User::factory()->create();
+    $token = Password::createToken($user);
+    $remember = Auth::guard('web')->getRecallerName();
+    $cookies = sessionCookiesFrom(requestWithSessionCookies($this, 'POST', route('login.store'), [
+        'email' => $user->email, 'password' => 'password', 'remember' => true,
+    ])->assertCookie($remember));
+
+    $updated = sessionCookiesFrom(requestWithSessionCookies($this, 'PUT', route('user-password.update'), [
+        'current_password' => 'password', 'password' => 'new-password', 'password_confirmation' => 'new-password',
+    ], $cookies)->assertSessionHasNoErrors()->assertRedirect());
+
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $updated)->assertOk();
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertRedirectToRoute('login');
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: [$remember => $cookies[$remember]])->assertRedirectToRoute('login');
+    expect(Password::tokenExists($user, $token))->toBeFalse();
+});
+
+test('a database session without remember me expires after the configured idle period', function () {
+    config(['session.driver' => 'database', 'session.lifetime' => 10]);
+    $user = User::factory()->create();
+    $cookies = sessionCookiesFrom(requestWithSessionCookies($this, 'POST', route('login.store'), [
+        'email' => $user->email, 'password' => 'password',
+    ])->assertRedirect());
+
+    $this->travel(9)->minutes();
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertOk();
+    $this->travel(11)->minutes();
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertRedirectToRoute('login');
+});
+
+test('logout and password recovery retire the previous browser and remember cookie', function (string $action) {
+    $user = User::factory()->create();
+    $remember = Auth::guard('web')->getRecallerName();
+    $cookies = sessionCookiesFrom(requestWithSessionCookies($this, 'POST', route('login.store'), [
+        'email' => $user->email, 'password' => 'password', 'remember' => true,
+    ])->assertCookie($remember));
+
+    if ($action === 'logout') {
+        requestWithSessionCookies($this, 'POST', route('logout'), cookies: $cookies)->assertCookieExpired($remember);
+    } else {
+        requestWithSessionCookies($this, 'POST', route('password.update'), [
+            'email' => $user->email, 'token' => Password::createToken($user),
+            'password' => 'new-password', 'password_confirmation' => 'new-password',
+        ])->assertSessionHasNoErrors()->assertRedirectToRoute('login');
+    }
+
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: $cookies)->assertRedirectToRoute('login');
+    requestWithSessionCookies($this, 'GET', route('dashboard'), cookies: [$remember => $cookies[$remember]])->assertRedirectToRoute('login');
+})->with(['logout', 'recovery']);
 
 test('a second sign-in replaces the first session for the same account', function (string $driver) {
     config(['session.driver' => $driver]);

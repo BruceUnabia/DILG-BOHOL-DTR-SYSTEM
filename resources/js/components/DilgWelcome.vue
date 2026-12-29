@@ -39,7 +39,9 @@ const page = usePage();
                     >
                         Daily Time Record
                     </h1>
-                    <p class="mt-5 max-w-sm text-base text-blue-100">
+                    <p
+                        class="mt-5 max-w-sm text-base text-stone-100 dark:text-blue-100"
+                    >
                         Track your workday, file Official Business, and review
                         attendance records.
                     </p>
@@ -72,7 +74,9 @@ const page = usePage();
                                 aria-hidden="true"
                             />
                             <dt class="font-semibold">Time in and out</dt>
-                            <dd class="mt-0.5 text-sm text-blue-100">
+                            <dd
+                                class="mt-0.5 text-sm text-stone-100 dark:text-blue-100"
+                            >
                                 Use your workplace QR or an access code.
                             </dd>
                         </div>
@@ -82,7 +86,9 @@ const page = usePage();
                                 aria-hidden="true"
                             />
                             <dt class="font-semibold">Official Business</dt>
-                            <dd class="mt-0.5 text-sm text-blue-100">
+                            <dd
+                                class="mt-0.5 text-sm text-stone-100 dark:text-blue-100"
+                            >
                                 File a morning, afternoon, or whole-day entry.
                             </dd>
                         </div>
@@ -94,7 +100,9 @@ const page = usePage();
                             <dt class="font-semibold">
                                 Attendance corrections
                             </dt>
-                            <dd class="mt-0.5 text-sm text-blue-100">
+                            <dd
+                                class="mt-0.5 text-sm text-stone-100 dark:text-blue-100"
+                            >
                                 Request a correction and track its review.
                             </dd>
                         </div>

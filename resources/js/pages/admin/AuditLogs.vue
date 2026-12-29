@@ -47,9 +47,13 @@ const form = reactive({
     date_from: props.filters?.date_from ?? '',
     date_to: props.filters?.date_to ?? '',
 });
-const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
-    only: ['filters', 'logs'],
-});
+const { busy, error, retry, retryable } = useAutoFilters(
+    index.url(),
+    () => ({ ...form }),
+    {
+        only: ['filters', 'logs'],
+    },
+);
 </script>
 
 <template>
@@ -78,7 +82,7 @@ const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
                     <option value="pd">Provincial Director</option>
                     <option value="cluster_head">Cluster Head</option>
                     <option value="field_officer">Field Officer</option>
-                    <option value="opd">OPD</option>
+                    <option value="pc">PC (Program Coordinator)</option>
                     <option value="admin">Office Admin</option>
                     <option value="employee">Employee</option>
                 </select>
@@ -144,57 +148,66 @@ const { busy, error } = useAutoFilters(index.url(), () => ({ ...form }), {
             <Button as-child variant="outline"
                 ><Link :href="index()">Reset</Link></Button
             >
-            <FilterFeedback :busy="busy" :error="error" />
+            <FilterFeedback
+                :busy="busy"
+                :error="error"
+                :retryable="retryable"
+                @retry="retry"
+            />
         </div>
 
-        <div class="overflow-hidden rounded-xl border bg-card">
-            <table class="w-full text-left text-sm max-lg:block lg:table-fixed">
-                <thead
-                    class="bg-muted/50 text-xs text-muted-foreground max-lg:sr-only"
+        <template v-if="!busy && !error"
+            ><div class="overflow-hidden rounded-xl border bg-card">
+                <table
+                    class="w-full text-left text-sm max-lg:block lg:table-fixed"
                 >
-                    <tr class="[&>th]:px-4 [&>th]:py-3 [&>th]:font-medium">
-                        <th scope="col" class="w-52">Time</th>
-                        <th scope="col" class="w-[20%]">Performed by</th>
-                        <th scope="col">Activity</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y max-lg:block">
-                    <tr v-if="!logs.data.length" class="max-lg:block">
-                        <td
-                            colspan="3"
-                            class="p-8 text-center text-muted-foreground max-lg:block"
-                        >
-                            No matching activity.
-                        </td>
-                    </tr>
-                    <tr
-                        v-for="log in logs.data"
-                        :key="log.id"
-                        class="align-top hover:bg-muted/20 max-lg:grid max-lg:gap-1 max-lg:p-4 lg:[&>td]:px-4"
+                    <thead
+                        class="bg-muted/50 text-xs text-muted-foreground max-lg:sr-only"
                     >
-                        <td
-                            class="text-xs text-muted-foreground tabular-nums lg:py-4"
+                        <tr class="[&>th]:px-4 [&>th]:py-3 [&>th]:font-medium">
+                            <th scope="col" class="w-52">Time</th>
+                            <th scope="col" class="w-[20%]">Performed by</th>
+                            <th scope="col">Activity</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y max-lg:block">
+                        <tr v-if="!logs.data.length" class="max-lg:block">
+                            <td
+                                colspan="3"
+                                class="p-8 text-center text-muted-foreground max-lg:block"
+                            >
+                                No matching activity.
+                            </td>
+                        </tr>
+                        <tr
+                            v-for="log in logs.data"
+                            :key="log.id"
+                            class="align-top hover:bg-muted/20 max-lg:grid max-lg:gap-1 max-lg:p-4 lg:[&>td]:px-4"
                         >
-                            <time :datetime="log.created_at">{{
-                                formatDateTime(log.created_at)
-                            }}</time>
-                        </td>
-                        <td class="font-medium wrap-anywhere lg:py-4">
-                            {{ log.user ?? 'System' }}
-                        </td>
-                        <td class="min-w-0 lg:py-1.5">
-                            <AuditEntry :log="log" />
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+                            <td
+                                class="text-xs text-muted-foreground tabular-nums lg:py-4"
+                            >
+                                <time :datetime="log.created_at">{{
+                                    formatDateTime(log.created_at)
+                                }}</time>
+                            </td>
+                            <td class="font-medium wrap-anywhere lg:py-4">
+                                {{ log.user ?? 'System' }}
+                            </td>
+                            <td class="min-w-0 lg:py-1.5">
+                                <AuditEntry :log="log" />
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
-        <PaginationLinks
-            :links="logs.links"
-            :from="logs.from"
-            :to="logs.to"
-            :total="logs.total"
-        />
+            <PaginationLinks
+                :links="logs.links"
+                :from="logs.from"
+                :to="logs.to"
+                :total="logs.total"
+            />
+        </template>
     </div>
 </template>

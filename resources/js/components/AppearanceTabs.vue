@@ -12,20 +12,26 @@ const tabs = [
 </script>
 
 <template>
-    <div class="inline-flex gap-1 rounded-lg border bg-muted p-1">
+    <div
+        role="group"
+        aria-label="Color theme"
+        class="grid w-full max-w-sm grid-cols-3 gap-1 rounded-lg border bg-muted p-1"
+    >
         <button
             v-for="{ value, Icon, label } in tabs"
             :key="value"
+            type="button"
+            :aria-pressed="appearance === value"
             @click="updateAppearance(value)"
             :class="[
-                'dilg-tab-motion flex min-h-11 items-center rounded-md px-2 py-1.5 sm:px-3.5',
+                'dilg-tab-motion flex min-h-11 flex-col items-center justify-center rounded-md px-1 py-1.5 sm:flex-row sm:px-3.5',
                 appearance === value
-                    ? 'bg-secondary text-primary shadow-xs'
+                    ? 'bg-card font-semibold text-primary shadow-xs'
                     : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
             ]"
         >
-            <component :is="Icon" class="-ml-1 h-4 w-4" />
-            <span class="ml-1.5 text-sm">{{ label }}</span>
+            <component :is="Icon" aria-hidden="true" class="size-4" />
+            <span class="text-sm sm:ml-1.5">{{ label }}</span>
         </button>
     </div>
 </template>

@@ -19,7 +19,7 @@ const props = defineProps<{
 }>();
 const start = ref(props.filters.date_from);
 const end = ref(props.filters.date_to);
-const { busy, error } = useAutoFilters(
+const { busy, error, retry, retryable } = useAutoFilters(
     dailyTimeRecord.url(),
     () => ({
         date_from: start.value,
@@ -66,46 +66,55 @@ const { busy, error } = useAutoFilters(
                         />
                     </label>
                 </div>
-                <FilterFeedback :busy="busy" :error="error" />
-            </div>
-        </header>
-        <section
-            aria-labelledby="dtr-period"
-            class="min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-5"
-        >
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 id="dtr-period" class="font-semibold">{{ period }}</h2>
-                    <p class="text-sm wrap-anywhere text-muted-foreground">
-                        {{ name }} ({{ code }})
-                    </p>
-                </div>
-                <DailyTimeRecordActions
-                    v-if="
-                        canDownload &&
-                        !busy &&
-                        !error &&
-                        start === filters.date_from &&
-                        end === filters.date_to
-                    "
-                    :name="name"
-                    :download-url="
-                        downloadDailyTimeRecord.url({ query: filters })
-                    "
-                    :print-url="
-                        downloadDailyTimeRecord.url({
-                            query: { ...filters, format: 'print' },
-                        })
-                    "
+                <FilterFeedback
+                    :busy="busy"
+                    :error="error"
+                    :retryable="retryable"
+                    @retry="retry"
                 />
             </div>
-            <DailyTimeRecordTable
-                :rows="rows"
-                :show-full-date="
-                    filters.date_from.slice(0, 7) !==
-                    filters.date_to.slice(0, 7)
-                "
-            />
-        </section>
+        </header>
+        <template v-if="!busy && !error"
+            ><section
+                aria-labelledby="dtr-period"
+                class="min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-5"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 id="dtr-period" class="font-semibold">
+                            {{ period }}
+                        </h2>
+                        <p class="text-sm wrap-anywhere text-muted-foreground">
+                            {{ name }} ({{ code }})
+                        </p>
+                    </div>
+                    <DailyTimeRecordActions
+                        v-if="
+                            canDownload &&
+                            !busy &&
+                            !error &&
+                            start === filters.date_from &&
+                            end === filters.date_to
+                        "
+                        :name="name"
+                        :download-url="
+                            downloadDailyTimeRecord.url({ query: filters })
+                        "
+                        :print-url="
+                            downloadDailyTimeRecord.url({
+                                query: { ...filters, format: 'print' },
+                            })
+                        "
+                    />
+                </div>
+                <DailyTimeRecordTable
+                    :rows="rows"
+                    :show-full-date="
+                        filters.date_from.slice(0, 7) !==
+                        filters.date_to.slice(0, 7)
+                    "
+                />
+            </section>
+        </template>
     </div>
 </template>

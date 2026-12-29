@@ -15,6 +15,23 @@ use App\Services\Attendance\DailyTimeRecord;
 use Database\Seeders\DatabaseSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 
+test('the Program Coordinator migration keeps accounts, assignments and audit filters intact', function () {
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
+    $log = AuditLog::record('employee.updated', $employee, actor: $employee->user);
+    $migration = require database_path('migrations/2026_12_27_142947_rename_opd_role_to_pc.php');
+    $migration->down();
+    $this->assertDatabaseHas('users', ['id' => $employee->user_id, 'role' => 'opd']);
+    expect($log->refresh()->actor_role)->toBe('opd');
+    $migration->up();
+    expect($employee->fresh()->attendanceRole()->label())->toBe('PC (Program Coordinator)')
+        ->and($employee->fresh()->default_workplace_id)->toBe($employee->default_workplace_id)
+        ->and($log->refresh()->actor_role)->toBe('pc');
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.audit-logs.index', ['actor_role' => 'pc']))
+        ->assertInertia(fn (Assert $page) => $page->where('filters.actor_role', 'pc')->has('logs.data', 1));
+});
+
 test('the demo seed provides working requests for both review paths and can be run again', function () {
     $this->freezeSecond();
     $this->seed(DatabaseSeeder::class);
@@ -22,35 +39,35 @@ test('the demo seed provides working requests for both review paths and can be r
     $clusterHead = User::query()->where('role', UserRole::ClusterHead)->sole();
     $hr = User::query()->where('role', UserRole::HumanResources)->sole();
     $fieldOfficer = User::query()->where('role', UserRole::FieldOfficer)->sole()->employee;
-    $opd = User::query()->where('role', UserRole::Opd)->sole()->employee;
+    $coordinator = User::query()->where('role', UserRole::ProgramCoordinator)->sole()->employee;
     expect($fieldOfficer)->not->toBeNull()->default_workplace_id->toBe($clusterHead->workplace_id);
-    expect($opd)->not->toBeNull();
+    expect($coordinator)->not->toBeNull();
 
     $seededFieldApproval = AuditLog::query()->where('action', 'outside_work.endorsed')->where('user_id', $clusterHead->id)->sole();
     expect($seededFieldApproval)->actor_role->toBe('cluster_head')->workplace_id->toBe($fieldOfficer->default_workplace_id);
     $seededFieldApproval->update(['actor_role' => null]);
-    $seededApproval = AuditLog::query()->where('action', 'outside_work.approved')->where('user_id', $hr->id)->where('workplace_id', $opd->default_workplace_id)->sole();
-    expect($seededApproval)->actor_role->toBe('hr')->workplace_id->toBe($opd->default_workplace_id);
+    $seededApproval = AuditLog::query()->where('action', 'outside_work.approved')->where('user_id', $hr->id)->where('workplace_id', $coordinator->default_workplace_id)->sole();
+    expect($seededApproval)->actor_role->toBe('hr')->workplace_id->toBe($coordinator->default_workplace_id);
 
     $fieldRequest = $fieldOfficer->outsideWorkRecords()->where('status', RequestStatus::Pending)->sole();
-    $opdRequest = $opd->outsideWorkRecords()->where('status', RequestStatus::Pending)->sole();
+    $coordinatorRequest = $coordinator->outsideWorkRecords()->where('status', RequestStatus::Pending)->sole();
     $this->actingAs($clusterHead)->post(route('admin.outside-work.review', $fieldRequest), ['decision' => 'approve'])->assertRedirect();
     expect($fieldRequest->refresh())->status->toBe(RequestStatus::Endorsed)->endorsed_by->toBe($clusterHead->id);
 
     $this->actingAs($hr)->post(route('admin.outside-work.review', $fieldRequest), ['decision' => 'approve'])->assertRedirect();
-    $this->post(route('admin.outside-work.review', $opdRequest), ['decision' => 'approve'])->assertRedirect();
+    $this->post(route('admin.outside-work.review', $coordinatorRequest), ['decision' => 'approve'])->assertRedirect();
 
     $this->seed(DatabaseSeeder::class);
     expect($seededFieldApproval->refresh()->actor_role)->toBe('cluster_head');
 
-    foreach ([$fieldOfficer, $opd] as $employee) {
+    foreach ([$fieldOfficer, $coordinator] as $employee) {
         expect($employee->outsideWorkRecords()->count())->toBe(2);
         expect($employee->attendanceRecords()->count())->toBe(2);
     }
     expect(User::query()->where('role', UserRole::FieldOfficer)->sole()->employee->id)->toBe($fieldOfficer->id);
-    expect(User::query()->where('role', UserRole::Opd)->sole()->employee->id)->toBe($opd->id);
+    expect(User::query()->where('role', UserRole::ProgramCoordinator)->sole()->employee->id)->toBe($coordinator->id);
     expect($fieldRequest->refresh())->status->toBe(RequestStatus::Approved)->reviewed_by->toBe($hr->id)->endorsed_by->toBe($clusterHead->id);
-    expect($opdRequest->refresh())->status->toBe(RequestStatus::Approved)->reviewed_by->toBe($hr->id)->endorsed_by->toBeNull();
+    expect($coordinatorRequest->refresh())->status->toBe(RequestStatus::Approved)->reviewed_by->toBe($hr->id)->endorsed_by->toBeNull();
 
     $this->get(route('admin.audit-logs.index'))->assertInertia(fn (Assert $page) => $page
         ->where('filters.actor_role', 'all')->has('logs.data', 6));
@@ -67,8 +84,8 @@ test('the demo seed provides working requests for both review paths and can be r
 test('Field Officer Official Business requires assigned Cluster Head acceptance then HR approval for DTR credit', function () {
     $officer = employeeAt();
     $officer->user->update(['role' => UserRole::FieldOfficer]);
-    $opd = employeeAt($officer->defaultWorkplace);
-    $opd->user->update(['role' => UserRole::Opd]);
+    $coordinator = employeeAt($officer->defaultWorkplace);
+    $coordinator->user->update(['role' => UserRole::ProgramCoordinator]);
     $clusterHead = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $officer->default_workplace_id]);
     $otherHead = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => Workplace::factory()]);
     $officeAdmin = User::factory()->admin()->create(['workplace_id' => $officer->default_workplace_id]);
@@ -83,7 +100,7 @@ test('Field Officer Official Business requires assigned Cluster Head acceptance 
         'location' => 'Pasig',
     ])->assertRedirect(route('outside-work.index'));
     $request = OutsideWorkRecord::sole();
-    $opdRequest = OutsideWorkRecord::factory()->for($opd)->create();
+    $coordinatorRequest = OutsideWorkRecord::factory()->for($coordinator)->create();
     $url = route('admin.outside-work.review', $request);
     $dtr = fn () => app(DailyTimeRecord::class)->rows($officer, $day, $day)[0]['morning'];
 
@@ -93,25 +110,25 @@ test('Field Officer Official Business requires assigned Cluster Head acceptance 
     foreach ([$otherHead, $officeAdmin] as $unassigned) {
         $this->actingAs($unassigned)->post($url, ['decision' => 'approve'])->assertNotFound();
     }
-    $this->actingAs($clusterHead)->get(route('dashboard'))->assertRedirect(route('admin.outside-work.index'));
+    $this->actingAs($clusterHead)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->component('admin/ClusterDashboard')->where('workplace', $clusterHead->workplace->name));
     $this->get(route('admin.outside-work.index'))->assertInertia(fn (Assert $page) => $page->has('records.data', 1)
         ->where('records.data.0.id', $request->id)->where('records.data.0.can_review', true));
-    $this->post(route('admin.outside-work.review', $opdRequest), ['decision' => 'approve'])->assertNotFound();
+    $this->post(route('admin.outside-work.review', $coordinatorRequest), ['decision' => 'approve'])->assertNotFound();
     $this->post($url, ['decision' => 'approve'])->assertRedirect();
     expect($request->fresh())->status->toBe(RequestStatus::Endorsed)->endorsed_by->toBe($clusterHead->id)->reviewed_by->toBeNull();
     $this->getJson(route('notifications'))->assertJsonMissingPath('business-awaiting');
     $this->post($url, ['decision' => 'approve'])->assertRedirect();
-    $this->post($url, ['decision' => 'reject'])->assertRedirect();
+    $this->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.'])->assertRedirect();
     expect($request->fresh()->status)->toBe(RequestStatus::Endorsed)->and($dtr())->toBeNull();
     $this->actingAs($officer->user)->get(route('outside-work.index'))->assertInertia(fn (Assert $page) => $page
-        ->where('records.0.status', 'awaiting')->where('records.0.awaiting_hr', true));
+        ->where('records.data.0.status', 'awaiting')->where('records.data.0.awaiting_hr', true));
     $this->actingAs($hr)->getJson(route('notifications'))->assertJsonPath('business-awaiting.count', 2);
     $this->get(route('admin.outside-work.index', ['status' => 'awaiting', 'review' => 1]))
         ->assertInertia(fn (Assert $page) => $page->has('records.data', 2));
     $this->post($url, ['decision' => 'approve'])->assertSessionHasNoErrors();
     expect($request->fresh())->status->toBe(RequestStatus::Approved)->reviewed_by->toBe($hr->id)->endorsed_by->toBe($clusterHead->id);
     expect($dtr())->toBe('OB Site visit @ Pasig');
-    $this->actingAs($hr)->post($url, ['decision' => 'reject'])->assertRedirect();
+    $this->actingAs($hr)->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.'])->assertRedirect();
     expect($request->fresh()->status)->toBe(RequestStatus::Approved);
 });
 
@@ -126,13 +143,19 @@ test('HR can return Field Officer Official Business to the Cluster Head and reje
     $this->actingAs($head)->post($url, ['decision' => 'approve'])->assertSessionHasNoErrors();
     $this->actingAs($hr)->get(route('admin.dashboard'))->assertInertia(fn (Assert $page) => $page->where('stats.pendingOutsideWork', 1));
     $this->get(route('admin.outside-work.index'))->assertInertia(fn (Assert $page) => $page
-        ->where('records.data.0.can_review', true)->where('records.data.0.can_return', true));
+        ->where('records.data.0.can_review', true)->where('records.data.0.can_return', true)
+        ->where('records.data.0.review_stage', 'With HR for final approval'));
+    $this->post($url, ['decision' => 'return', 'notes' => '   '])->assertSessionHasErrors('notes');
     $this->post($url, ['decision' => 'return', 'notes' => 'Verify the dates'])->assertSessionHasNoErrors();
     $this->post($url, ['decision' => 'approve'])->assertRedirect();
     expect($business->refresh()->status)->toBe(RequestStatus::Returned);
     $this->actingAs($head)->getJson(route('notifications'))->assertJsonPath('business-awaiting.count', 1);
+    $this->get(route('admin.outside-work.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('records.data.0.review_stage', 'Returned to Cluster Head')
+        ->where('records.data.0.review_notes', 'Verify the dates')
+        ->where('records.data.0.reviewed_at', $business->reviewed_at->toIso8601String()));
     $this->post($url, ['decision' => 'approve', 'notes' => 'Dates confirmed'])->assertSessionHasNoErrors();
-    $this->actingAs($hr)->post($url, ['decision' => 'reject', 'notes' => 'Trip cancelled'])->assertSessionHasNoErrors();
+    $this->actingAs($hr)->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.', 'notes' => 'Trip cancelled'])->assertSessionHasNoErrors();
     expect($business->refresh())->status->toBe(RequestStatus::Rejected)->reviewed_by->toBe($hr->id)
         ->endorsed_by->toBe($head->id)->endorsement_notes->toBe('Dates confirmed');
     $this->getJson(route('notifications'))->assertJsonMissingPath('business-awaiting');
@@ -161,11 +184,11 @@ test('only the assigned Cluster Head can reject Field Officer requests at the wo
 
     foreach (['corrections' => $correction, ...$records] as $section => $record) {
         $url = route("admin.{$section}.review", $record);
-        $this->actingAs($other)->post($url, ['decision' => 'reject'])->assertNotFound();
-        $this->actingAs($hr)->post($url, ['decision' => 'reject'])->assertRedirect();
+        $this->actingAs($other)->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.'])->assertNotFound();
+        $this->actingAs($hr)->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.'])->assertRedirect();
         $this->post($url, ['decision' => 'return', 'notes' => 'Review again'])->assertRedirect();
         expect($record->refresh()->status)->toBe($status);
-        $this->actingAs($head)->post($url, ['decision' => 'reject', 'notes' => 'Incorrect dates'])->assertSessionHasNoErrors();
+        $this->actingAs($head)->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.', 'notes' => 'Incorrect dates'])->assertSessionHasNoErrors();
         expect($record->refresh())->status->toBe(RequestStatus::Rejected)->reviewed_by->toBe($head->id)
             ->review_notes->toBe('Incorrect dates');
         $this->post($url, ['decision' => 'approve'])->assertRedirect();
@@ -175,9 +198,9 @@ test('only the assigned Cluster Head can reject Field Officer requests at the wo
     expect($officer->attendanceRecords()->count())->toBe(0);
 })->with([RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned]);
 
-test('HR can directly finalize OPD Official Business and corrections', function () {
+test('HR can directly finalize Program Coordinator Official Business and corrections', function () {
     $employee = employeeAt();
-    $employee->user->update(['role' => UserRole::Opd]);
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
     $record = OutsideWorkRecord::factory()->for($employee)->create();
     $correction = CorrectionRequest::factory()->for($employee)->create([
         'type' => 'missing_time_in',
@@ -188,7 +211,7 @@ test('HR can directly finalize OPD Official Business and corrections', function 
     $hr = User::factory()->humanResources()->create();
 
     $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $employee->default_workplace_id]);
-    $this->actingAs($head)->post(route('admin.corrections.review', $correction), ['decision' => 'reject'])->assertNotFound();
+    $this->actingAs($head)->post(route('admin.corrections.review', $correction), ['decision' => 'reject', 'rejection_reason' => 'Check the work date.'])->assertNotFound();
     $this->actingAs($hr)->get(route('admin.dashboard'))->assertInertia(fn (Assert $page) => $page
         ->where('stats.pendingCorrections', 1)->where('stats.pendingOutsideWork', 1));
     $alerts = $this->getJson(route('notifications'))->assertJsonPath('corrections-review.count', 1)
@@ -299,19 +322,19 @@ test('HR can assign the new roles without replacing attendance profiles', functi
     $head = User::query()->where('role', UserRole::ClusterHead)->sole();
     expect($head->workplace_id)->toBe($employee->default_workplace_id)->and($head->employee)->toBeNull();
 
-    $opdAccount = [
-        'role' => 'opd',
-        'full_name' => 'OPD staff',
-        'employee_code' => 'OPD-NEW',
+    $coordinatorAccount = [
+        'role' => 'pc',
+        'full_name' => 'Program Coordinator staff',
+        'employee_code' => 'PC-NEW',
         'password' => 'password',
     ];
-    $this->post(route('admin.employees.store'), $opdAccount)->assertSessionHasErrors('default_workplace_id');
-    $this->post(route('admin.employees.store'), $opdAccount + ['default_workplace_id' => null])->assertSessionHasErrors('default_workplace_id');
-    $this->post(route('admin.employees.store'), $opdAccount + ['default_workplace_id' => $employee->default_workplace_id])
+    $this->post(route('admin.employees.store'), $coordinatorAccount)->assertSessionHasErrors('default_workplace_id');
+    $this->post(route('admin.employees.store'), $coordinatorAccount + ['default_workplace_id' => null])->assertSessionHasErrors('default_workplace_id');
+    $this->post(route('admin.employees.store'), $coordinatorAccount + ['default_workplace_id' => $employee->default_workplace_id])
         ->assertRedirect(route('admin.employees.index'));
-    $opd = Employee::query()->where('employee_code', 'OPD-NEW')->sole();
-    expect($opd->attendanceRole())->toBe(UserRole::Opd)
-        ->and($opd->default_workplace_id)->toBe($employee->default_workplace_id);
+    $coordinator = Employee::query()->where('employee_code', 'PC-NEW')->sole();
+    expect($coordinator->attendanceRole())->toBe(UserRole::ProgramCoordinator)
+        ->and($coordinator->default_workplace_id)->toBe($employee->default_workplace_id);
 });
 
 test('Official Business presents three statuses while preserving who can act', function () {
@@ -323,9 +346,9 @@ test('Official Business presents three statuses while preserving who can act', f
     }
 
     $this->actingAs($employee->user)->get(route('outside-work.index'))->assertInertia(fn (Assert $page) => $page
-        ->where('records.0.status', 'rejected')->where('records.1.status', 'approved')
-        ->where('records.2.status', 'awaiting')->where('records.3.status', 'awaiting')->where('records.4.status', 'awaiting')
-        ->where('records.2.can_update_files', false)->where('records.3.can_update_files', false)->where('records.4.can_update_files', true));
+        ->where('records.data.0.status', 'rejected')->where('records.data.1.status', 'approved')
+        ->where('records.data.2.status', 'awaiting')->where('records.data.3.status', 'awaiting')->where('records.data.4.status', 'awaiting')
+        ->where('records.data.2.can_update_files', false)->where('records.data.3.can_update_files', false)->where('records.data.4.can_update_files', true));
 
     $this->actingAs($admin)->get(route('admin.outside-work.index', ['status' => 'awaiting']))
         ->assertInertia(fn (Assert $page) => $page->has('records.data', 3)
@@ -344,3 +367,113 @@ test('Official Business presents three statuses while preserving who can act', f
             ->assertInertia(fn (Assert $page) => $page->has('records.data', 1)->where('records.data.0.status', $status));
     }
 });
+
+test('employees can retrieve older submissions and filter by affected work dates', function () {
+    $this->freezeTime();
+    $employee = employeeAt();
+    $other = employeeAt();
+    $trip = OutsideWorkRecord::factory()->for($employee)->create(['work_date' => '2026-10-31', 'work_end_date' => '2026-11-02']);
+    $correction = CorrectionRequest::factory()->for($employee)->create(['type' => CorrectionType::MissingTimeIn, 'proposed_time' => '2026-11-02 08:00:00']);
+    OutsideWorkRecord::factory()->for($employee)->count(64)->create(['work_date' => '2026-12-01']);
+    CorrectionRequest::factory()->for($employee)->count(64)->create(['proposed_time' => '2026-12-01 17:00:00']);
+    OutsideWorkRecord::factory()->for($other)->create(['work_date' => '2026-11-02']);
+    CorrectionRequest::factory()->for($other)->create(['type' => CorrectionType::MissingTimeIn, 'proposed_time' => '2026-11-02 08:00:00']);
+
+    $this->actingAs($employee->user);
+    $dates = ['date_from' => '2026-11-02', 'date_to' => '2026-11-02'];
+    $this->get(route('outside-work.index', ['status' => 'awaiting']))->assertInertia(fn (Assert $page) => $page
+        ->has('records.data', 10)->where('records.next_page_url', route('outside-work.index', ['status' => 'awaiting', 'page' => 2])));
+    $this->get(route('outside-work.index', ['page' => 7]))->assertInertia(fn (Assert $page) => $page
+        ->where('records.total', 65)->has('records.data', 5)->where('records.data.4.id', $trip->id));
+    $this->get(route('corrections.index', ['page' => 7]))->assertInertia(fn (Assert $page) => $page
+        ->where('requests.meta.total', 65)->has('requests.data', 5)->where('requests.data.4.id', $correction->id));
+    $this->get(route('outside-work.index', $dates + ['status' => 'awaiting']))->assertInertia(fn (Assert $page) => $page
+        ->has('records.data', 1)->where('records.data.0.id', $trip->id));
+    $this->get(route('corrections.index', $dates + ['correction_type' => 'missing_time_in']))->assertInertia(fn (Assert $page) => $page
+        ->has('requests.data', 1)->where('requests.data.0.id', $correction->id));
+    $this->get(route('corrections.index', ['date_from' => '2026-12-01', 'date_to' => '2026-11-01']))->assertSessionHasErrors('date_to');
+});
+
+test('review queues keep the oldest submission first and restrict searches to assigned staff', function () {
+    $this->freezeTime();
+    $local = employeeAt();
+    $remote = employeeAt();
+    foreach ([$local, $remote] as $person) {
+        $person->user->update(['role' => UserRole::FieldOfficer]);
+        $person->update(['full_name' => 'Same Name']);
+        OutsideWorkRecord::factory()->for($person)->create(['work_date' => '2026-11-01']);
+    }
+    $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $local->default_workplace_id]);
+    $oldest = OutsideWorkRecord::factory()->for($local)->create(['created_at' => now()->subDay(), 'work_date' => '2026-12-01']);
+    $this->actingAs($head)->get(route('admin.outside-work.index', ['review' => 1, 'search' => 'Same Name', 'page' => 2]))
+        ->assertInertia(fn (Assert $page) => $page->where('reviewCount', 2)->where('records.current_page', 1)
+            ->where('records.total', 2)->where('records.data.0.id', $oldest->id)->has('workplaces', 0));
+    $this->get(route('admin.outside-work.index', ['search' => $remote->employee_code, 'workplace_id' => $remote->default_workplace_id]))
+        ->assertInertia(fn (Assert $page) => $page->where('records.total', 0)->where('reviewCount', 2));
+    $this->actingAs(User::factory()->humanResources()->create())->get(route('admin.outside-work.index', ['workplace_id' => $remote->default_workplace_id]))
+        ->assertInertia(fn (Assert $page) => $page->where('records.total', 1)->where('records.data.0.employee_code', $remote->employee_code));
+});
+
+test('a second HR reviewer sees the recorded outcome without duplicating a decision', function () {
+    $pc = employeeAt();
+    $pc->user->update(['role' => UserRole::ProgramCoordinator]);
+    $first = User::factory()->humanResources()->create();
+    $second = User::factory()->humanResources()->create();
+    $correction = CorrectionRequest::factory()->for($pc)->create([
+        'type' => CorrectionType::MissingTimeIn,
+        'proposed_time' => today()->subDays(2)->setTime(8, 0),
+    ]);
+    $business = OutsideWorkRecord::factory()->for($pc)->create();
+    $this->actingAs($second)->get(route('admin.corrections.index', ['review' => 1]))->assertInertia(fn (Assert $page) => $page
+        ->where('requests.data.0.review_stage', 'With HR'));
+    foreach (['corrections' => $correction, 'outside-work' => $business] as $section => $record) {
+        $url = route("admin.{$section}.review", $record);
+        $this->actingAs($first)->post($url, ['decision' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($second)->post($url, ['decision' => 'reject', 'rejection_reason' => 'Check the work date.'])
+            ->assertInertiaFlash('toast.message', 'This request has already been approved.');
+        expect($record->refresh())->status->toBe(RequestStatus::Approved)->reviewed_by->toBe($first->id);
+    }
+    expect($pc->attendanceRecords()->count())->toBe(1);
+    expect(AuditLog::query()->whereIn('action', ['correction.approved', 'outside_work.approved'])->count())->toBe(2);
+});
+
+test('deciding the last submission on page two restores the filtered queue', function () {
+    $this->freezeTime();
+    $pc = employeeAt();
+    $pc->user->update(['role' => UserRole::ProgramCoordinator]);
+    $hr = User::factory()->humanResources()->create();
+    $last = OutsideWorkRecord::factory()->count(26)->for($pc)->create()->last();
+    $queue = route('admin.outside-work.index', ['page' => 2, 'review' => 1, 'search' => $pc->employee_code]);
+
+    $this->actingAs($hr)->get($queue)->assertInertia(fn (Assert $page) => $page
+        ->where('records.current_page', 2)->where('records.data.0.id', $last->id));
+    $this->from($queue)->post(route('admin.outside-work.review', $last), ['decision' => 'approve'])->assertRedirect($queue);
+    $this->get($queue)->assertInertia(fn (Assert $page) => $page
+        ->where('filters.search', $pc->employee_code)->where('reviewCount', 25)
+        ->where('records.current_page', 1)->has('records.data', 25));
+});
+
+test('employees see only the dedicated reason for their own rejected request', function (string $section, string $key) {
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
+    $other = employeeAt();
+    $factory = $section === 'corrections' ? CorrectionRequest::factory() : OutsideWorkRecord::factory();
+    $record = $factory->for($employee)->create();
+    $legacy = $factory->for($employee)->create(['status' => RequestStatus::Rejected, 'review_notes' => 'Private old note']);
+    $url = route("admin.{$section}.review", $record);
+
+    $this->actingAs(User::factory()->humanResources()->create());
+    $this->post($url, ['decision' => 'reject', 'notes' => 'Internal only', 'rejection_reason' => '   '])
+        ->assertSessionHasErrors('rejection_reason');
+    expect($record->refresh()->status)->toBe(RequestStatus::Pending);
+    $this->post($url, ['decision' => 'reject', 'notes' => 'Internal only', 'rejection_reason' => 'Dates overlap.'])
+        ->assertSessionHasNoErrors();
+    $receipt = route("{$section}.index", ['request_id' => $record->id]);
+    $this->actingAs($employee->user)->get($receipt)->assertInertia(fn (Assert $page) => $page
+        ->has($key, 1)->where("{$key}.0.rejection_reason", 'Dates overlap.')
+        ->where("{$key}.0.reviewed_at", $record->refresh()->reviewed_at->toIso8601String())
+        ->missing("{$key}.0.review_notes")->missing("{$key}.0.endorsement_notes"));
+    $this->get(route("{$section}.index", ['request_id' => $legacy->id]))->assertInertia(fn (Assert $page) => $page
+        ->where("{$key}.0.rejection_reason", null)->missing("{$key}.0.review_notes"));
+    $this->actingAs($other->user)->get($receipt)->assertInertia(fn (Assert $page) => $page->has($key, 0));
+})->with([['corrections', 'requests.data'], ['outside-work', 'records.data']]);

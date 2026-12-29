@@ -29,7 +29,6 @@ class StoreCorrectionRequest extends FormRequest
             'attendance_record_id' => ['exclude_if:type,missing_time_in', 'nullable', Rule::requiredIf(in_array($this->input('type'), $needsRecord, true)), 'integer'],
             'proposed_time' => ['nullable', Rule::requiredIf(in_array($this->input('type'), $needsTime, true)), 'date', 'before_or_equal:now'],
             'proposed_end_time' => ['exclude_unless:type,missing_time_in', 'nullable', 'date', 'after:proposed_time', 'before_or_equal:now'],
-            'proposed_details' => ['nullable', 'string', 'max:255'],
             'reason' => ['required', 'string', 'max:2000'],
         ];
     }

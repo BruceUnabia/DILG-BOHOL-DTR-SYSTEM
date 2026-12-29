@@ -34,7 +34,7 @@ test('the default local seed provides the five demo logins', function () {
         'HRDemo' => 'hr',
         'FODemo' => 'field_officer',
         'CHDemo' => 'cluster_head',
-        'OPDDemo' => 'opd',
+        'PCDemo' => 'pc',
     ];
     expect(User::query()->where('is_active', true)->count())->toBe(count($logins));
 

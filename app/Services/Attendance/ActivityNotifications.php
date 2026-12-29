@@ -18,19 +18,61 @@ use App\Models\OutsideWorkRecord;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
 
 final class ActivityNotifications
 {
     /** @var array<string,array{title:string,href:string,count:int,version:?string}> */
     private array $items = [];
 
-    /** @return array<string,array{title:string,href:string,count:int,version:?string}> */
-    public static function forUser(User $user): array
+    /**
+     * @param  array<string,string>  $versions
+     * @return array<string,array{title:string,href:string,count:int,version:?string}>
+     */
+    public static function forUser(User $user, array $versions = []): array
     {
         $notifications = new self;
-        $notifications->collect($user);
+        if ($versions === []) {
+            return $notifications->feed($user);
+        }
 
-        return $notifications->items;
+        return DB::transaction(function () use ($notifications, $user, $versions) {
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            return $notifications->feed($user, $versions);
+        });
+    }
+
+    /**
+     * @param  array<string,string>  $versions
+     * @return array<string,array{title:string,href:string,count:int,version:?string}>
+     */
+    private function feed(User $user, array $versions = []): array
+    {
+        $this->collect($user);
+        $reads = DB::table('notification_reads')->where('user_id', $user->id);
+        $seen = json_decode($reads->value('seen') ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+        $retained = [];
+
+        foreach ($this->items as $key => $item) {
+            if ($item['version'] === null) {
+                continue;
+            }
+
+            // A delayed click can only acknowledge records present in the displayed snapshot.
+            $current = explode(',', $item['version']);
+            $acknowledged = array_merge($seen[$key] ?? [], explode(',', $versions[$key] ?? ''));
+            $retained[$key] = array_values(array_intersect($current, $acknowledged));
+            $unread = array_diff($current, $retained[$key]);
+            $this->items[$key]['count'] = count($unread);
+            $this->items[$key]['version'] = implode(',', $unread);
+        }
+
+        if ($versions !== []) {
+            $reads->updateOrInsert(['user_id' => $user->id], ['seen' => json_encode($retained, JSON_THROW_ON_ERROR)]);
+        }
+
+        return $this->items;
     }
 
     private function collect(User $user): void
@@ -51,7 +93,7 @@ final class ActivityNotifications
             }
             if ($user->can('hr')) {
                 $failed = AttendancePhoto::query()->captures()->where('upload_status', PhotoUploadStatus::Failed)->count();
-                $this->add('drive', 'Failed photo transfers', 'admin.google-drive.index', $failed);
+                $this->add('drive', 'Failed photo transfers', 'admin.attendance.index', $failed, ['photo_status' => 'failed']);
                 if (GoogleDriveConnection::department()?->last_error) {
                     $this->add('connection', 'Check the Google Drive connection', 'admin.google-drive.index', 1);
                 }
@@ -90,20 +132,41 @@ final class ActivityNotifications
 
         $ticket = AccessCodeRequest::latestFor($employee);
         $status = $ticket?->displayStatus();
-        if ($status === 'approved' && ! $employee->completedFieldOfficerDay()) {
+        if ($status === 'approved' && $employee->defaultWorkplace?->is_active && ! $employee->completedFieldOfficerDay()) {
             $this->add('code-ready', 'Your attendance code is ready', 'dashboard', 1);
-        } elseif (in_array($status, ['rejected', 'revoked', 'expired'], true) && $ticket->updated_at?->gte(now()->subWeek())) {
-            $this->add('code-update', 'Attendance code · '.$status, 'dashboard', 1, [], $ticket->id.'-'.$status);
+        }
+
+        $since = now()->subWeek();
+        $tickets = AccessCodeRequest::query()
+            ->where('employee_id', $employee->id)
+            ->where('user_id', $employee->user_id)
+            ->where('workplace_id', $employee->default_workplace_id)
+            ->whereIn('status', [RequestStatus::Rejected, RequestStatus::Approved])
+            ->where(fn (Builder $query) => $query->where('updated_at', '>=', $since)
+                ->orWhereRelation('accessCode', 'expires_at', '>=', $since)
+                ->orWhereRelation('accessCode', 'revoked_at', '>=', $since))
+            ->with('accessCode')->latest('id')->get()
+            ->filter(fn (AccessCodeRequest $request) => match ($request->displayStatus()) {
+                'revoked' => ($request->accessCode?->revoked_at ?? $request->updated_at)?->gte($since),
+                'expired' => $request->accessCode?->expires_at?->gte($since),
+                'rejected' => ($request->reviewed_at ?? $request->updated_at)?->gte($since),
+                default => false,
+            });
+        if ($tickets->isNotEmpty()) {
+            $outcomes = $tickets->map(fn (AccessCodeRequest $request) => $request->displayStatus())->unique();
+            $title = $outcomes->count() === 1 ? 'Attendance code · '.$outcomes->first() : 'Attendance code updates';
+            $this->add('code-update', $title, 'dashboard', $tickets->count(), [], $tickets->map(fn (AccessCodeRequest $request) => $request->id.'-'.$request->displayStatus())->implode(','));
         }
 
         foreach (['corrections' => $employee->correctionRequests(), 'business' => $employee->outsideWorkRecords()] as $key => $query) {
             $route = $key === 'business' ? 'outside-work.index' : 'corrections.index';
             $title = $key === 'business' ? 'Official Business' : 'Corrections';
             $updates = $query->whereIn('status', [RequestStatus::Approved, RequestStatus::Rejected])
-                ->where('reviewed_at', '>=', now()->subWeek())->toBase()->groupBy('status')
-                ->selectRaw('status, count(*) as total, max(reviewed_at) as latest, max(id) as last_id')->get();
-            foreach ($updates as $update) {
-                $this->add($key.'-'.$update->status, $title.' · '.$update->status, $route, $update->total, [], $update->latest.'-'.$update->last_id);
+                ->where('reviewed_at', '>=', now()->subWeek())->toBase()->get(['id', 'status', 'reviewed_at'])->groupBy('status');
+            foreach ($updates as $status => $records) {
+                $version = $records->map(fn ($record) => $record->id.'@'.$record->reviewed_at)->implode(',');
+                $this->add($key.'-'.$status, $title.' · '.$status, $route, $records->count(),
+                    $records->count() === 1 ? ['request_id' => $records->first()->id] : ['status' => $status, 'recent' => 1], $version);
             }
         }
     }
@@ -141,8 +204,8 @@ final class ActivityNotifications
     /** @param array<string,int|string> $filters */
     private function monitor(string $key, string $title, string $route, QueryBuilder $query, array $filters): void
     {
-        $summary = $query->selectRaw('COUNT(*) as total, MAX(id) as latest')->first();
-        $this->add($key, $title, $route, $summary->total, $filters, (string) $summary->latest);
+        $ids = $query->pluck('id');
+        $this->add($key, $title, $route, $ids->count(), $filters, $ids->implode(','));
     }
 
     /** @param array<string,int|string> $filters */

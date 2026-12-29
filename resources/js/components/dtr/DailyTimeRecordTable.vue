@@ -52,13 +52,62 @@ const sessions = [
 
 <template>
     <div
-        class="max-h-[65svh] max-w-full overflow-auto rounded-lg border"
+        class="max-w-full rounded-lg border sm:max-h-[65svh] sm:overflow-auto"
         role="region"
         aria-label="Daily Time Record entries"
         tabindex="0"
     >
+        <ul class="divide-y text-sm tabular-nums sm:hidden print:hidden">
+            <li v-for="row in entries" :key="row.date" class="p-3">
+                <div class="flex items-center justify-between gap-2">
+                    <time :datetime="row.date" class="font-semibold">{{
+                        formatDate(row.date)
+                    }}</time>
+                    <button
+                        v-if="row.evidence?.length"
+                        type="button"
+                        class="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 font-medium"
+                        :aria-label="'Review entries for ' + row.date"
+                        @click="selectedDay = row"
+                    >
+                        <FileText class="size-4" />Details
+                    </button>
+                </div>
+                <p
+                    v-if="row.fullDay"
+                    class="mt-1 wrap-anywhere text-muted-foreground"
+                >
+                    {{ row.weekend ? row.weekday : row.fullDay }}
+                </p>
+                <div
+                    v-else
+                    class="mt-2 grid grid-cols-[auto_1fr_1fr] items-center gap-2 text-center"
+                >
+                    <span /><span class="text-muted-foreground">Time in</span
+                    ><span class="text-muted-foreground">Time out</span>
+                    <template v-for="session in sessions" :key="session.period">
+                        <span class="font-medium">{{
+                            session.start === 0 ? 'AM' : 'PM'
+                        }}</span>
+                        <span
+                            v-if="row[session.period]"
+                            class="col-span-2 text-left wrap-anywhere"
+                            >{{ row[session.period] }}</span
+                        >
+                        <template v-else
+                            ><span
+                                v-for="i in [session.start, session.start + 1]"
+                                :key="i"
+                                class="text-base"
+                                >{{ row.punches[i] || '\u2014' }}</span
+                            ></template
+                        >
+                    </template>
+                </div>
+            </li>
+        </ul>
         <table
-            class="w-full table-fixed border-separate border-spacing-0 text-center text-xs tabular-nums sm:text-sm"
+            class="hidden w-full table-fixed border-separate border-spacing-0 text-center text-xs tabular-nums sm:table sm:text-sm print:table"
         >
             <thead
                 class="sticky top-0 z-10 bg-muted text-xs [&_th]:border-b [&_th]:px-1 [&_th]:py-2 [&_th]:font-semibold"
@@ -115,7 +164,7 @@ const sessions = [
                         <button
                             v-if="row.evidence?.length"
                             type="button"
-                            class="inline-flex size-8 items-center justify-center rounded-md text-primary hover:bg-primary/10 focus-visible:ring-2 print:hidden"
+                            class="inline-flex size-11 items-center justify-center rounded-md text-primary hover:bg-primary/10 focus-visible:ring-2 print:hidden"
                             :aria-label="'Review attendance for ' + row.date"
                             title="Review transactions and photos"
                             @click="selectedDay = row"
@@ -168,7 +217,7 @@ const sessions = [
                                     :key="index"
                                     :class="{
                                         'border-r': index === 1,
-                                        'text-muted-foreground/60':
+                                        'text-muted-foreground':
                                             !row.punches[index],
                                     }"
                                 >

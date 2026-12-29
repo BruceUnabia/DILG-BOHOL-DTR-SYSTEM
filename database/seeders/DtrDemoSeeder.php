@@ -42,11 +42,11 @@ class DtrDemoSeeder extends Seeder
             $this->account('PDDemo', UserRole::ProvincialDirector);
             $fieldOfficerAccount = $this->account('FODemo', UserRole::FieldOfficer);
             $clusterHead = $this->account('CHDemo', UserRole::ClusterHead, $field);
-            $opdAccount = $this->account('OPDDemo', UserRole::Opd);
+            $coordinatorAccount = $this->account('PCDemo', UserRole::ProgramCoordinator);
             $this->retirePreviousLogins();
 
             $fieldOfficer = $this->employee('DEMO-004', 'Eva Cruz (Demo)', 'Field Officer', $field, $fieldOfficerAccount);
-            $opdEmployee = $this->employee('DEMO-005', 'Ramon Santos (Demo)', 'OPD', $provincial, $opdAccount);
+            $coordinatorEmployee = $this->employee('DEMO-005', 'Ramon Santos (Demo)', 'Program Coordinator', $provincial, $coordinatorAccount);
 
             foreach ([$provincial, $field] as $workplace) {
                 $codes->permanent($workplace, $hr);
@@ -61,12 +61,12 @@ class DtrDemoSeeder extends Seeder
             $recent = $today->subWeekdays(1);
             $fourPunchDay = $today->subWeekdays(2);
             $this->day($fieldOfficer, $field, $recent, ['08:10', '17:05'], GeofenceStatus::Outside, $geofence);
-            $this->day($opdEmployee, $provincial, $recent, ['08:02', '17:01'], GeofenceStatus::Within, $geofence);
+            $this->day($coordinatorEmployee, $provincial, $recent, ['08:02', '17:01'], GeofenceStatus::Within, $geofence);
 
             $this->business($fieldOfficer, $today, 'Barangay field visit', 'Demo barangay hall', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $clusterHead);
             $this->business($fieldOfficer, $today, 'Municipal project inspection', 'Demo municipal site', OfficialBusinessPeriod::Afternoon, RequestStatus::Approved, $hr, $clusterHead);
-            $this->business($opdEmployee, $today, 'Provincial office coordination', 'Demo provincial conference room', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $hr);
-            $this->business($opdEmployee, $fourPunchDay, 'Interoffice records handover', 'Demo records center', OfficialBusinessPeriod::WholeDay, RequestStatus::Approved, $hr);
+            $this->business($coordinatorEmployee, $today, 'Provincial office coordination', 'Demo provincial conference room', OfficialBusinessPeriod::Morning, RequestStatus::Pending, $hr);
+            $this->business($coordinatorEmployee, $fourPunchDay, 'Interoffice records handover', 'Demo records center', OfficialBusinessPeriod::WholeDay, RequestStatus::Approved, $hr);
         });
     }
 

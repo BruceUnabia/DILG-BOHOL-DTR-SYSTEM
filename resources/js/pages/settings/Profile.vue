@@ -70,7 +70,7 @@ const user = computed(() => page.props.auth.user);
                 >
                     <dt class="text-sm font-medium">{{ field.label }}</dt>
                     <dd
-                        class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm break-words"
+                        class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm wrap-anywhere"
                     >
                         {{ field.value || 'Not assigned' }}
                     </dd>
@@ -89,6 +89,8 @@ const user = computed(() => page.props.auth.user);
                     <Label for="name">Name</Label>
                     <Input
                         id="name"
+                        aria-describedby="name-error"
+                        :aria-invalid="!!errors.name"
                         class="h-10 w-full"
                         name="name"
                         :default-value="user.name"
@@ -96,13 +98,19 @@ const user = computed(() => page.props.auth.user);
                         autocomplete="name"
                         placeholder="Full name"
                     />
-                    <InputError class="mt-2" :message="errors.name" />
+                    <InputError
+                        class="mt-2"
+                        id="name-error"
+                        :message="errors.name"
+                    />
                 </div>
 
                 <div class="grid content-start gap-1.5">
                     <Label for="email">Email address</Label>
                     <Input
                         id="email"
+                        aria-describedby="email-error"
+                        :aria-invalid="!!errors.email"
                         type="email"
                         class="h-10 w-full"
                         name="email"
@@ -111,7 +119,11 @@ const user = computed(() => page.props.auth.user);
                         autocomplete="username"
                         placeholder="Email address"
                     />
-                    <InputError class="mt-2" :message="errors.email" />
+                    <InputError
+                        class="mt-2"
+                        id="email-error"
+                        :message="errors.email"
+                    />
                 </div>
             </div>
 
@@ -121,13 +133,14 @@ const user = computed(() => page.props.auth.user);
                     <Link
                         :href="send()"
                         as="button"
-                        class="text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
+                        class="min-h-11 text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
                     >
-                        Click here to re-send the verification email.
+                        Resend verification email
                     </Link>
                 </p>
 
                 <div
+                    role="status"
                     v-if="page.props.status === 'verification-link-sent'"
                     class="mt-2 text-sm font-medium text-emerald-800 dark:text-emerald-300"
                 >
@@ -136,8 +149,10 @@ const user = computed(() => page.props.auth.user);
             </div>
 
             <div class="flex justify-end border-t pt-4">
-                <Button :disabled="processing" data-test="update-profile-button"
-                    >Save changes</Button
+                <Button
+                    :disabled="processing"
+                    data-test="update-profile-button"
+                    >{{ processing ? 'Saving...' : 'Save changes' }}</Button
                 >
             </div>
         </Form>

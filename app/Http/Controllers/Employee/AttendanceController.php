@@ -14,6 +14,7 @@ use App\Http\Requests\Attendance\RedeemAccessCodeRequest;
 use App\Http\Requests\Attendance\StoreAttendanceRequest;
 use App\Http\Resources\AttendanceRecordResource;
 use App\Models\AuditLog;
+use App\Models\Device;
 use App\Models\Employee;
 use App\Services\Attendance\AccessCodeService;
 use App\Services\Attendance\AttendancePhotoStorage;
@@ -66,8 +67,21 @@ class AttendanceController extends Controller
                 'id' => $redemption->accessCode->workplace->id,
                 'name' => $redemption->accessCode->workplace->name,
             ],
+            'reference' => $ticket->reference,
             'expires_at' => $ticket->expiresAt->toIso8601String(),
         ]);
+    }
+
+    /** Look up the committed capture independently of the original browser session. */
+    public function receipt(Request $request, string $reference): JsonResponse
+    {
+        $record = $this->employee($request)->attendanceRecords()
+            ->whereHas('photo', fn (Builder $query) => $query->where('storage_path', 'like', AttendancePhotoStorage::DIRECTORY.$reference.'-%'))
+            ->with('workplace')->first();
+
+        return response()->json([
+            'data' => $record ? AttendanceRecordResource::make($record)->resolve($request) : null,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /**
@@ -78,7 +92,7 @@ class AttendanceController extends Controller
         $employee = $this->employee($request);
         $ticket = AttendanceTicket::current($request->session(), $employee);
 
-        if ($ticket === null) {
+        if ($ticket === null || ($request->has('reference') && $request->validated('reference') !== $ticket->reference)) {
             throw ValidationException::withMessages([
                 'code' => 'Scan the workplace QR code (or enter the access code) before recording attendance.',
             ]);
@@ -86,7 +100,7 @@ class AttendanceController extends Controller
 
         /** @var UploadedFile $photo */
         $photo = $request->file('photo');
-        $photoPath = AttendancePhotoStorage::DIRECTORY.Str::uuid().'.jpg';
+        $photoPath = AttendancePhotoStorage::DIRECTORY.$ticket->reference.'-'.Str::uuid().'.jpg';
         try {
             $record = DB::transaction(function () use ($employee, $request, $ticket, $recordAttendance, $resolveDevice, $photos, $photo, $photoPath) {
                 $record = $recordAttendance->handle(
@@ -94,7 +108,7 @@ class AttendanceController extends Controller
                     $request->attendanceType(),
                     $ticket,
                     $request->locationReading(),
-                    $resolveDevice->handle($employee, $request->input('device_id'), $request),
+                    fn (): ?Device => $resolveDevice->handle($employee, $request->input('device_id'), $request),
                     $request->ip(),
                     $request->validated('attendance_time'),
                 );

@@ -5,12 +5,15 @@ namespace App\Models;
 use App\Concerns\Models\HasAttendanceReview;
 use App\Enums\CorrectionType;
 use App\Enums\RequestStatus;
+use Carbon\CarbonInterface;
 use Database\Factories\CorrectionRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -29,13 +32,14 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $endorsed_at
  * @property string|null $endorsement_notes
  * @property string|null $review_notes
+ * @property string|null $rejection_reason
  * @property int|null $resulting_attendance_record_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Employee $employee
  * @property-read AttendanceRecord|null $attendanceRecord
  */
-#[Fillable(['employee_id', 'attendance_record_id', 'type', 'reason', 'proposed_time', 'proposed_end_time', 'proposed_details', 'original_values'])]
+#[Fillable(['employee_id', 'attendance_record_id', 'type', 'reason', 'proposed_time', 'proposed_end_time', 'original_values'])]
 class CorrectionRequest extends Model
 {
     use HasAttendanceReview;
@@ -59,6 +63,22 @@ class CorrectionRequest extends Model
             'endorsed_at' => 'datetime',
             'original_values' => 'array',
         ];
+    }
+
+    /** @param Builder<self> $query */
+    public function scopeForWorkDates(Builder $query, ?CarbonInterface $start, ?CarbonInterface $endExclusive): void
+    {
+        $workTime = DB::raw('COALESCE(result.effective_at, original.effective_at, correction_requests.proposed_time)');
+
+        $query
+            ->leftJoin('attendance_records as result', 'result.id', '=', 'correction_requests.resulting_attendance_record_id')
+            ->leftJoin('attendance_records as original', 'original.id', '=', 'correction_requests.attendance_record_id');
+        if ($start) {
+            $query->where($workTime, '>=', $start);
+        }
+        if ($endExclusive) {
+            $query->where($workTime, '<', $endExclusive);
+        }
     }
 
     /**

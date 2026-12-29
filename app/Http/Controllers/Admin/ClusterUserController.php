@@ -29,6 +29,7 @@ class ClusterUserController extends Controller
                 ->latest('id')->limit(1)])
             ->with(['user:id,email,is_active,profile_picture_path', 'attendanceRecords' => fn ($records) => $records
                 ->select('id', 'employee_id', 'effective_at', 'type')->notVoided()
+                ->where('workplace_id', $head->workplace_id)
                 ->where('effective_at', '>=', $today)->where('effective_at', '<', $today->copy()->addDay())
                 ->orderBy('effective_at')->orderBy('id')])
             ->orderBy('full_name')->orderBy('id')->paginate(15)->withQueryString();

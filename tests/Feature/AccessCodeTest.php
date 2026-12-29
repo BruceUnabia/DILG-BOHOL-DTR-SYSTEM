@@ -9,12 +9,25 @@ use App\Models\User;
 use App\Models\Workplace;
 use Inertia\Testing\AssertableInertia as Assert;
 
+test('archived workplaces keep their details but cannot issue QR previews or downloads', function (UserRole $role) {
+    $workplace = Workplace::factory()->create(['is_active' => false]);
+    $viewer = User::factory()->create(['role' => $role, 'workplace_id' => $workplace->id]);
+
+    $this->actingAs($viewer)->get(route('admin.workplaces.show', $workplace))->assertOk();
+    $this->get(route('admin.workplaces.qr-preview', $workplace))->assertNotFound();
+    foreach (['png', 'csv'] as $format) {
+        $this->get(route('admin.workplaces.qr', [$workplace, $format]))->assertNotFound();
+    }
+    $this->assertDatabaseCount('access_codes', 0);
+})->with([UserRole::ClusterHead, UserRole::HumanResources, UserRole::Admin]);
+
 test('workplace QR can be downloaded as PNG and CSV and redeemed after temporary codes expire', function (UserRole $role) {
     $employee = employeeAt();
     $workplace = $employee->defaultWorkplace;
     $admin = User::factory()->create(['role' => $role, 'workplace_id' => $workplace->id]);
     $this->actingAs($admin)->get(route('admin.workplaces.show', $workplace))
         ->assertInertia(fn (Assert $page) => $page->component('admin/workplaces/Show')->where('workplace.name', $workplace->name)
+            ->where('auth.clusterWorkplaceId', $role === UserRole::ClusterHead ? $workplace->id : null)
             ->where('details', null)->missing('workplace.latitude'));
     $this->put(route('admin.workplaces.update', $workplace), ['name' => 'Unauthorized'])->assertForbidden();
     $preview = $this->get(route('admin.workplaces.qr-preview', $workplace))

@@ -12,7 +12,6 @@ use App\Models\CorrectionRequest;
 use App\Models\Employee;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 
 final class EmployeeMonitoring
 {
@@ -106,13 +105,8 @@ final class EmployeeMonitoring
     /** @return Builder<CorrectionRequest> */
     private function completed(CarbonImmutable $start, CarbonImmutable $endExclusive): Builder
     {
-        $workTime = DB::raw('COALESCE(result.effective_at, original.effective_at, correction_requests.proposed_time)');
-
-        return CorrectionRequest::query()
-            ->leftJoin('attendance_records as result', 'result.id', '=', 'correction_requests.resulting_attendance_record_id')
-            ->leftJoin('attendance_records as original', 'original.id', '=', 'correction_requests.attendance_record_id')
-            ->where('correction_requests.status', RequestStatus::Approved)
-            ->where($workTime, '>=', $start)->where($workTime, '<', $endExclusive);
+        return CorrectionRequest::query()->forWorkDates($start, $endExclusive)
+            ->where('correction_requests.status', RequestStatus::Approved);
     }
 
     /** @return Builder<CorrectionRequest> */

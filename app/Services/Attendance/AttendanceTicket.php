@@ -7,6 +7,7 @@ use App\Models\Employee;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * A short-lived, single-use permission stored in the employee's server-side session after a
@@ -22,6 +23,8 @@ final readonly class AttendanceTicket
         public int $accessCodeId,
         public int $workplaceId,
         public CarbonInterface $expiresAt,
+        public int $lastRecordId,
+        public string $reference,
     ) {}
 
     public static function issue(Session $session, Employee $employee, AccessCode $accessCode): self
@@ -31,12 +34,16 @@ final readonly class AttendanceTicket
             $accessCode->id,
             $accessCode->workplace_id,
             now()->addMinutes(config()->integer('dtr.attendance_ticket_minutes')),
+            (int) $employee->attendanceRecords()->max('id'),
+            (string) Str::uuid(),
         );
 
         $session->put(self::SESSION_KEY, [
             'employee_id' => $ticket->employeeId,
             'access_code_id' => $ticket->accessCodeId,
             'workplace_id' => $ticket->workplaceId,
+            'reference' => $ticket->reference,
+            'last_record_id' => $ticket->lastRecordId,
             'expires_at' => $ticket->expiresAt->getTimestamp(),
         ]);
 
@@ -56,13 +63,13 @@ final readonly class AttendanceTicket
 
         $expiresAt = Carbon::createFromTimestamp((int) $data['expires_at'], config('app.timezone'));
 
-        if ($expiresAt->isPast()) {
+        if (! isset($data['last_record_id'], $data['reference']) || $expiresAt->lessThanOrEqualTo(now())) {
             $session->forget(self::SESSION_KEY);
 
             return null;
         }
 
-        return new self($employee->id, (int) $data['access_code_id'], (int) $data['workplace_id'], $expiresAt);
+        return new self($employee->id, (int) $data['access_code_id'], (int) $data['workplace_id'], $expiresAt, (int) $data['last_record_id'], $data['reference']);
     }
 
     public static function consume(Session $session): void

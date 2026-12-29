@@ -7,7 +7,13 @@ defineProps<{
     from: number | null;
     to: number | null;
     total: number;
+    compact?: boolean;
+    preserveDraft?: boolean;
 }>();
+
+function scrollToHistory() {
+    document.getElementById('request-history')?.scrollIntoView();
+}
 
 function cleanLabel(label: string): string {
     return label.replace('&laquo;', '‹').replace('&raquo;', '›');
@@ -17,18 +23,27 @@ function cleanLabel(label: string): string {
 <template>
     <div
         v-if="total > 0"
-        class="flex flex-col items-center justify-between gap-3 text-sm text-muted-foreground sm:flex-row"
+        class="flex flex-col items-center justify-between gap-3 text-sm text-muted-foreground"
+        :class="{ 'sm:flex-row': !compact }"
     >
         <p>Showing {{ from }}–{{ to }} of {{ total }}</p>
         <nav
             v-if="links.length > 3"
             aria-label="Pagination"
-            class="flex flex-wrap gap-1"
+            class="flex flex-wrap justify-center gap-1"
+            :class="
+                compact
+                    ? '[&>:not(:first-child):not(:last-child)]:hidden'
+                    : 'max-sm:[&>:not(:first-child):not(:last-child)]:hidden'
+            "
         >
             <template v-for="(link, position) in links" :key="position">
                 <Link
                     v-if="link.url"
                     :href="link.url"
+                    :preserve-state="preserveDraft"
+                    :preserve-scroll="preserveDraft"
+                    @success="preserveDraft && scrollToHistory()"
                     :aria-current="link.active ? 'page' : undefined"
                     class="inline-grid min-h-11 min-w-11 place-items-center rounded-md border px-2.5 py-1 text-center"
                     :class="

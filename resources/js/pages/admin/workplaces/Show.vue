@@ -102,7 +102,7 @@ const previewFailed = ref(false);
 
         <Link
             :href="index()"
-            class="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+            class="inline-flex min-h-11 w-fit items-center gap-2 text-sm font-medium text-primary hover:underline"
         >
             <ArrowLeft class="size-4" /> Back to workplaces
         </Link>
@@ -230,21 +230,21 @@ const previewFailed = ref(false);
                     role="status"
                     class="text-sm text-amber-700 dark:text-amber-300"
                 >
-                    Activate this workplace before using its QR code for
-                    attendance.
+                    QR previews and downloads are unavailable while this
+                    workplace is archived.
                 </p>
                 <p v-else class="max-w-sm text-sm text-muted-foreground">
                     Scan from Attendance to time in or out at this workplace.
                 </p>
                 <p
-                    v-if="previewFailed"
+                    v-if="workplace.is_active && previewFailed"
                     role="status"
                     class="px-2 py-8 text-sm text-muted-foreground"
                 >
                     The preview could not load. You can still download the QR
                     code.
                 </p>
-                <Dialog v-else>
+                <Dialog v-else-if="workplace.is_active">
                     <DialogTrigger as-child>
                         <button
                             type="button"
@@ -274,11 +274,9 @@ const previewFailed = ref(false);
                         <DialogTitle class="pr-6 wrap-anywhere">{{
                             workplace.name
                         }}</DialogTitle>
-                        <DialogDescription>{{
-                            workplace.is_active
-                                ? 'Scan this QR code from Attendance.'
-                                : 'This workplace is archived.'
-                        }}</DialogDescription>
+                        <DialogDescription>
+                            Scan this QR code from Attendance.
+                        </DialogDescription>
                         <img
                             :src="qrPreview.url(workplace.id)"
                             alt="Workplace attendance QR code"
@@ -287,6 +285,7 @@ const previewFailed = ref(false);
                     </DialogContent>
                 </Dialog>
                 <div
+                    v-if="workplace.is_active"
                     class="flex w-full flex-wrap justify-center gap-2 border-t pt-4"
                 >
                     <Button class="min-h-11 grow" as-child>

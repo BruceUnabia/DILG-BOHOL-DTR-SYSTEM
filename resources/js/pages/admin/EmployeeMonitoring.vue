@@ -62,7 +62,7 @@ const query = () => ({
         ? { date_from: form.date_from, date_to: form.date_to }
         : { month: form.month }),
 });
-const { busy, error } = useAutoFilters(index.url(), query, {
+const { busy, error, retry, retryable } = useAutoFilters(index.url(), query, {
     requireDates: true,
     maxDays: 31,
     only: ['filters', 'employees'],
@@ -143,7 +143,8 @@ function sortLink(key: MonitoringFilters['sort']) {
                     }}</span>
                     <button
                         type="button"
-                        class="text-xs text-primary underline"
+                        class="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
+                        :aria-expanded="customRange"
                         @click="toggleRange"
                     >
                         {{ customRange ? 'By month' : 'Date range' }}
@@ -178,162 +179,275 @@ function sortLink(key: MonitoringFilters['sort']) {
             <Button variant="ghost" as-child
                 ><Link :href="index()">Reset</Link></Button
             >
-            <FilterFeedback :busy="busy" :error="error" />
+            <FilterFeedback
+                :busy="busy"
+                :error="error"
+                :retryable="retryable"
+                @retry="retry"
+            />
         </div>
-        <section class="space-y-3" aria-label="Monthly totals">
-            <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 class="font-semibold">{{ periodLabel(filters) }}</h2>
-                <span class="text-sm text-muted-foreground"
-                    >{{ employees.total }}
-                    {{ employees.total === 1 ? 'employee' : 'employees' }}</span
+        <template v-if="!busy && !error"
+            ><section class="space-y-3" aria-label="Monthly totals">
+                <div
+                    class="flex flex-wrap items-baseline justify-between gap-2"
                 >
-            </div>
-            <div
-                class="overflow-x-auto rounded-lg border"
-                tabindex="0"
-                role="region"
-                aria-label="Sortable employee activity"
-            >
-                <table
-                    class="w-full min-w-[780px] table-fixed text-sm tabular-nums"
-                >
-                    <thead class="border-b bg-muted text-xs">
-                        <tr>
-                            <th
-                                v-for="column in columns"
-                                :key="column.key"
-                                scope="col"
-                                :aria-sort="
-                                    filters.sort === column.key
-                                        ? filters.direction === 'asc'
-                                            ? 'ascending'
-                                            : 'descending'
-                                        : 'none'
-                                "
-                                :class="
-                                    column.key === 'full_name'
-                                        ? 'sticky left-0 z-10 w-44 border-r bg-muted text-left lg:w-64'
-                                        : 'w-24'
-                                "
+                    <h2 class="font-semibold">{{ periodLabel(filters) }}</h2>
+                    <span class="text-sm text-muted-foreground"
+                        >{{ employees.total }}
+                        {{
+                            employees.total === 1 ? 'employee' : 'employees'
+                        }}</span
+                    >
+                </div>
+                <div class="space-y-3 xl:hidden">
+                    <div class="flex items-end gap-2">
+                        <label
+                            class="grid min-w-0 flex-1 gap-1 text-sm font-medium"
+                            >Sort by
+                            <select
+                                class="h-11 min-w-0 rounded-lg border bg-card px-2"
+                                v-model="form.sort"
                             >
-                                <Link
-                                    :href="sortLink(column.key)"
-                                    class="inline-flex min-h-14 w-full items-center gap-1 px-2 hover:text-primary"
-                                    :class="[
-                                        filters.sort === column.key
-                                            ? 'text-primary'
-                                            : 'text-muted-foreground',
-                                        column.key === 'full_name'
-                                            ? 'pl-4'
-                                            : 'justify-center',
-                                    ]"
+                                <option
+                                    v-for="column in columns"
+                                    :key="column.key"
+                                    :value="column.key"
                                 >
                                     {{ column.label }}
-                                    <component
-                                        :is="
-                                            filters.sort !== column.key
-                                                ? ArrowUpDown
-                                                : filters.direction === 'asc'
-                                                  ? ArrowUp
-                                                  : ArrowDown
-                                        "
-                                        class="size-3.5 shrink-0"
-                                    />
-                                </Link>
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        <tr
-                            v-for="person in employees.data"
-                            :key="person.id"
-                            class="group hover:bg-muted/40"
+                                </option>
+                            </select></label
                         >
-                            <th
-                                scope="row"
-                                class="sticky left-0 w-44 border-r bg-background px-3 py-3 text-left font-normal group-hover:bg-muted lg:w-64"
+                        <Button
+                            variant="outline"
+                            class="min-h-11"
+                            @click="
+                                form.direction =
+                                    form.direction === 'asc' ? 'desc' : 'asc'
+                            "
+                            ><ArrowUp
+                                v-if="form.direction === 'asc'"
+                            /><ArrowDown v-else />{{
+                                form.direction === 'asc'
+                                    ? 'Ascending'
+                                    : 'Descending'
+                            }}</Button
+                        >
+                    </div>
+                    <p
+                        v-if="!employees.total"
+                        class="py-6 text-center text-sm text-muted-foreground"
+                    >
+                        No employees match these filters.
+                    </p>
+                    <article
+                        v-for="person in employees.data"
+                        :key="person.id"
+                        class="overflow-hidden rounded-xl border bg-card"
+                    >
+                        <Link
+                            :href="
+                                show(person.id, {
+                                    query: {
+                                        ...filters,
+                                        page: employees.current_page,
+                                    },
+                                })
+                            "
+                            class="flex min-h-14 items-center justify-between gap-3 p-3 hover:bg-muted"
+                        >
+                            <div class="min-w-0">
+                                <EmployeeIdentity
+                                    :name="person.name"
+                                    :office="person.workplace"
+                                /><span
+                                    v-if="!person.active"
+                                    class="text-xs text-muted-foreground"
+                                    >Inactive</span
+                                >
+                            </div>
+                            <span
+                                class="text-sm font-medium underline underline-offset-4"
+                                >View</span
                             >
-                                <Link
-                                    :href="
-                                        show(person.id, {
-                                            query: {
-                                                ...filters,
-                                                page: employees.current_page,
-                                            },
-                                        })
-                                    "
-                                    class="flex items-center gap-3 hover:text-primary"
-                                >
-                                    <span
-                                        class="hidden size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary lg:grid"
-                                        >{{ getInitials(person.name) }}</span
-                                    >
-                                    <span class="min-w-0"
-                                        ><EmployeeIdentity
-                                            :name="person.name"
-                                            :office="person.workplace"
-                                        /><span
-                                            v-if="!person.active"
-                                            class="text-xs text-muted-foreground"
-                                            >Inactive</span
-                                        ></span
-                                    ></Link
-                                >
-                            </th>
-                            <td
+                        </Link>
+                        <div
+                            class="grid grid-cols-2 gap-px border-t bg-border sm:grid-cols-3"
+                        >
+                            <Link
                                 v-for="metric in metrics"
                                 :key="metric.key"
-                                class="text-center"
+                                :href="
+                                    show(person.id, {
+                                        query: {
+                                            ...filters,
+                                            page: employees.current_page,
+                                            view: metric.view,
+                                        },
+                                    })
+                                "
+                                class="flex min-h-14 flex-col justify-between bg-card px-3 py-2 text-sm hover:bg-muted"
                             >
-                                <Link
-                                    :href="
-                                        show(person.id, {
-                                            query: {
-                                                ...filters,
-                                                page: employees.current_page,
-                                                view: metric.view,
-                                            },
-                                        })
+                                <span class="text-muted-foreground">{{
+                                    metric.label
+                                }}</span
+                                ><strong class="text-base tabular-nums">{{
+                                    person.counts[metric.key]
+                                }}</strong></Link
+                            >
+                        </div>
+                    </article>
+                </div>
+                <div
+                    class="hidden overflow-x-auto rounded-lg border xl:block"
+                    tabindex="0"
+                    role="region"
+                    aria-label="Sortable employee activity"
+                >
+                    <table
+                        class="w-full min-w-[780px] table-fixed text-sm tabular-nums"
+                    >
+                        <thead class="border-b bg-muted text-xs">
+                            <tr>
+                                <th
+                                    v-for="column in columns"
+                                    :key="column.key"
+                                    scope="col"
+                                    :aria-sort="
+                                        filters.sort === column.key
+                                            ? filters.direction === 'asc'
+                                                ? 'ascending'
+                                                : 'descending'
+                                            : 'none'
                                     "
-                                    class="inline-grid min-h-11 min-w-11 place-items-center rounded-md text-base hover:bg-primary/10 hover:underline"
                                     :class="
-                                        person.counts[metric.key]
-                                            ? 'font-semibold text-primary'
-                                            : 'text-muted-foreground'
+                                        column.key === 'full_name'
+                                            ? 'sticky left-0 z-10 w-44 border-r bg-muted text-left lg:w-64'
+                                            : 'w-24'
                                     "
-                                    :aria-label="
-                                        person.name +
-                                        ', ' +
-                                        metric.label +
-                                        ', ' +
-                                        person.counts[metric.key]
-                                    "
-                                    >{{ person.counts[metric.key] }}</Link
                                 >
-                            </td>
-                        </tr>
-                        <tr v-if="!employees.total">
-                            <td
-                                :colspan="columns.length"
-                                class="py-10 text-center text-muted-foreground"
+                                    <Link
+                                        :href="sortLink(column.key)"
+                                        class="inline-flex min-h-14 w-full items-center gap-1 px-2 hover:text-primary"
+                                        :class="[
+                                            filters.sort === column.key
+                                                ? 'text-primary'
+                                                : 'text-muted-foreground',
+                                            column.key === 'full_name'
+                                                ? 'pl-4'
+                                                : 'justify-center',
+                                        ]"
+                                    >
+                                        {{ column.label }}
+                                        <component
+                                            :is="
+                                                filters.sort !== column.key
+                                                    ? ArrowUpDown
+                                                    : filters.direction ===
+                                                        'asc'
+                                                      ? ArrowUp
+                                                      : ArrowDown
+                                            "
+                                            class="size-3.5 shrink-0"
+                                        />
+                                    </Link>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            <tr
+                                v-for="person in employees.data"
+                                :key="person.id"
+                                class="group hover:bg-muted/40"
                             >
-                                No employees match these filters.
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            <p class="text-xs leading-relaxed text-muted-foreground">
-                Codes are grouped by issue date. Outside punches and completed
-                corrections use the DTR workday. Two outside punches on the same
-                day count as one affected day. Simulated locations are excluded.
-            </p>
-        </section>
-        <PaginationLinks
-            :links="employees.links"
-            :from="employees.from"
-            :to="employees.to"
-            :total="employees.total"
-        />
+                                <th
+                                    scope="row"
+                                    class="sticky left-0 w-44 border-r bg-background px-3 py-3 text-left font-normal group-hover:bg-muted lg:w-64"
+                                >
+                                    <Link
+                                        :href="
+                                            show(person.id, {
+                                                query: {
+                                                    ...filters,
+                                                    page: employees.current_page,
+                                                },
+                                            })
+                                        "
+                                        class="flex items-center gap-3 hover:text-primary"
+                                    >
+                                        <span
+                                            class="hidden size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary lg:grid"
+                                            >{{
+                                                getInitials(person.name)
+                                            }}</span
+                                        >
+                                        <span class="min-w-0"
+                                            ><EmployeeIdentity
+                                                :name="person.name"
+                                                :office="person.workplace"
+                                            /><span
+                                                v-if="!person.active"
+                                                class="text-xs text-muted-foreground"
+                                                >Inactive</span
+                                            ></span
+                                        ></Link
+                                    >
+                                </th>
+                                <td
+                                    v-for="metric in metrics"
+                                    :key="metric.key"
+                                    class="text-center"
+                                >
+                                    <Link
+                                        :href="
+                                            show(person.id, {
+                                                query: {
+                                                    ...filters,
+                                                    page: employees.current_page,
+                                                    view: metric.view,
+                                                },
+                                            })
+                                        "
+                                        class="inline-grid min-h-11 min-w-11 place-items-center rounded-md text-base hover:bg-primary/10 hover:underline"
+                                        :class="
+                                            person.counts[metric.key]
+                                                ? 'font-semibold text-primary'
+                                                : 'text-muted-foreground'
+                                        "
+                                        :aria-label="
+                                            person.name +
+                                            ', ' +
+                                            metric.label +
+                                            ', ' +
+                                            person.counts[metric.key]
+                                        "
+                                        >{{ person.counts[metric.key] }}</Link
+                                    >
+                                </td>
+                            </tr>
+                            <tr v-if="!employees.total">
+                                <td
+                                    :colspan="columns.length"
+                                    class="py-10 text-center text-muted-foreground"
+                                >
+                                    No employees match these filters.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-xs leading-relaxed text-muted-foreground">
+                    Codes are grouped by issue date. Entries outside the
+                    workplace and completed corrections use the DTR workday. Two
+                    entries outside the workplace on the same day count as one
+                    affected day. Simulated locations are excluded.
+                </p>
+            </section>
+            <PaginationLinks
+                :links="employees.links"
+                :from="employees.from"
+                :to="employees.to"
+                :total="employees.total"
+            />
+        </template>
     </div>
 </template>

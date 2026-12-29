@@ -72,18 +72,19 @@ class ReviewCorrectionRequest
         });
     }
 
-    public function reject(CorrectionRequest $correction, User $reviewer, ?string $notes = null): CorrectionRequest
+    public function reject(CorrectionRequest $correction, User $reviewer, string $reason, ?string $notes = null): CorrectionRequest
     {
-        return DB::transaction(function () use ($correction, $reviewer, $notes) {
+        return DB::transaction(function () use ($correction, $reviewer, $reason, $notes) {
             $this->lockForReview($correction, $reviewer);
             $correction->forceFill([
                 'status' => RequestStatus::Rejected,
+                'rejection_reason' => $reason,
                 'reviewed_by' => $reviewer->id,
                 'reviewed_at' => now(),
                 'review_notes' => $notes,
             ])->save();
 
-            AuditLog::record('correction.rejected', $correction, null, ['notes' => $notes]);
+            AuditLog::record('correction.rejected', $correction, null, ['notes' => $notes, 'rejection_reason' => $reason]);
 
             return $correction;
         });
@@ -276,7 +277,7 @@ class ReviewCorrectionRequest
         }
 
         if (! $employee->requestAwaitsReview($reviewer, $current->status)) {
-            throw ValidationException::withMessages(['correction' => 'This request is not awaiting your review.']);
+            throw ValidationException::withMessages(['correction' => $current->status->reviewConflict()]);
         }
 
         $correction->setRawAttributes($current->getAttributes(), true);

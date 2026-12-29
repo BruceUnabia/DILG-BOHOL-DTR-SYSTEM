@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $endorsed_at
  * @property string|null $endorsement_notes
  * @property string|null $review_notes
+ * @property string|null $rejection_reason
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Employee $employee

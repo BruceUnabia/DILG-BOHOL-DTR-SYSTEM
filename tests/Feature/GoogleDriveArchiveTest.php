@@ -138,6 +138,7 @@ test('manual transfers include every workplace and keep queued photos under not 
     archiveAccount();
     $first = archiveCapture();
     $second = archiveCapture();
+    $this->get(route('admin.google-drive.index'))->assertInertia(fn (Assert $page) => $page->where('waitingCount', 2));
     $transfer = route('admin.google-drive.transfer');
     $this->post($transfer, ['trigger' => 'manual', 'employee_id' => $first->employee_id, 'workplace_id' => $first->attendanceRecord->workplace_id])
         ->assertSessionHasErrors(['employee_id', 'workplace_id']);
@@ -148,7 +149,7 @@ test('manual transfers include every workplace and keep queued photos under not 
     $this->get(route('admin.google-drive.index'))->assertInertia(fn (Assert $page) => $page
         ->missing('employees')->missing('workplaces')->missing('history')->has('stats', 3)
         ->where('stats.notTransferred', 2)->where('stats.failed', 0)->where('stats.transferred', 0)
-        ->where('transferring', true)->where('canTransfer', false));
+        ->where('transferring', true)->where('canTransfer', false)->where('waitingCount', 0));
 });
 
 test('a date-filtered pilot verifies before scheduling, retains seven days and serves Drive through authorized records', function () {

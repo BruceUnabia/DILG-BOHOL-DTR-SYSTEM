@@ -2,7 +2,10 @@
 import { Html5Qrcode } from 'html5-qrcode';
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
 
-const emit = defineEmits<{ decoded: [value: string] }>();
+import { Button } from '@/components/ui/button';
+import { cameraAvailabilityError, cameraErrorMessage } from '@/lib/dtr';
+
+const emit = defineEmits<{ decoded: [value: string]; retry: [] }>();
 
 const elementId = `qr-reader-${useId()}`.replace(/[^a-zA-Z0-9-]/g, '');
 const error = ref<string | null>(null);
@@ -27,9 +30,8 @@ function stopScanner(): Promise<void> {
 }
 
 onMounted(async () => {
-    if (!window.isSecureContext) {
-        error.value =
-            'The camera needs a secure (HTTPS) page. Use a one-time code below.';
+    error.value = cameraAvailabilityError();
+    if (error.value) {
         starting.value = false;
 
         return;
@@ -42,7 +44,16 @@ onMounted(async () => {
         scannerStart = scanner
             .start(
                 { facingMode: 'environment' },
-                { fps: 10, qrbox: { width: 240, height: 240 } },
+                {
+                    fps: 10,
+                    qrbox: (width, height) => {
+                        const size = Math.min(
+                            240,
+                            Math.floor(Math.min(width, height) * 0.8),
+                        );
+                        return { width: size, height: size };
+                    },
+                },
                 async (decodedText) => {
                     if (handled || closed) {
                         return;
@@ -76,10 +87,7 @@ onMounted(async () => {
             });
         await scannerStart;
     } catch (exception) {
-        error.value =
-            exception instanceof Error && exception.name === 'NotAllowedError'
-                ? 'Allow camera access or use a one-time code.'
-                : 'Could not start the camera. Use a one-time code below.';
+        error.value = cameraErrorMessage(exception);
     } finally {
         starting.value = false;
     }
@@ -119,12 +127,20 @@ onBeforeUnmount(() => {
                 Starting camera…
             </p>
         </div>
-        <p
-            v-if="error"
-            class="text-center text-sm text-amber-700 dark:text-amber-400"
-        >
-            {{ error }}
-        </p>
+        <div v-if="error" class="space-y-3 text-sm">
+            <p role="alert">{{ error }}</p>
+            <p class="text-muted-foreground">
+                A one-time code replaces the QR scan. You still need a camera
+                for your photo.
+            </p>
+            <Button
+                type="button"
+                variant="outline"
+                class="h-11 w-full"
+                @click="emit('retry')"
+                >Retry camera</Button
+            >
+        </div>
         <p v-else class="text-center text-xs text-muted-foreground">
             Point the camera at the workplace QR code.
         </p>

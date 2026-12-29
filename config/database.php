@@ -41,7 +41,8 @@ return [
             'busy_timeout' => null,
             'journal_mode' => null,
             'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            // SQLite has no row locks. Reserve the writer before reading attendance state.
+            'transaction_mode' => 'IMMEDIATE',
         ],
 
         'mysql' => [

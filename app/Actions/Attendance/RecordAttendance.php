@@ -15,6 +15,7 @@ use App\Services\Attendance\AttendanceTicket;
 use App\Services\Geofence\GeofenceCalculator;
 use App\Services\Geofence\LocationReading;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -29,6 +30,8 @@ class RecordAttendance
      * submissions (double tap, two tabs) are processed one after the other and the second
      * one sees the first one's result.
      *
+     * @param  Closure(): ?Device  $resolveDevice
+     *
      * @throws ValidationException when the employee's current state does not allow this action
      */
     public function handle(
@@ -36,11 +39,11 @@ class RecordAttendance
         AttendanceType $type,
         AttendanceTicket $ticket,
         LocationReading $reading,
-        ?Device $device = null,
+        Closure $resolveDevice,
         ?string $ipAddress = null,
         ?string $attendanceTime = null,
     ): AttendanceRecord {
-        return DB::transaction(function () use ($employee, $type, $ticket, $reading, $device, $ipAddress, $attendanceTime) {
+        return DB::transaction(function () use ($employee, $type, $ticket, $reading, $resolveDevice, $ipAddress, $attendanceTime) {
             $lockedEmployee = Employee::query()->whereKey($employee->id)->lockForUpdate()->firstOrFail();
 
             $accessCode = AccessCode::query()->lockForUpdate()->findOrFail($ticket->accessCodeId);
@@ -58,6 +61,14 @@ class RecordAttendance
             }
 
             $serverTime = now();
+            if ($ticket->expiresAt->lessThanOrEqualTo($serverTime)) {
+                throw ValidationException::withMessages(['code' => 'Your scan expired. Scan again or enter your code.']);
+            }
+
+            if ($lockedEmployee->attendanceRecords()->where('id', '>', $ticket->lastRecordId)->exists()) {
+                throw ValidationException::withMessages(['code' => 'Your attendance changed. Check your latest entry before scanning again or entering your code.']);
+            }
+
             $isFieldOfficer = $lockedEmployee->attendanceRole() === UserRole::FieldOfficer;
             if ($attendanceTime !== null && ! $isFieldOfficer) {
                 throw ValidationException::withMessages(['attendance_time' => 'Your time is set automatically.']);
@@ -115,7 +126,7 @@ class RecordAttendance
                 'employee_id' => $lockedEmployee->id,
                 'workplace_id' => $workplace->id,
                 'access_code_id' => $accessCode->id,
-                'device_id' => $device?->id,
+                'device_id' => $resolveDevice()?->id,
                 'type' => $type,
                 'source' => AttendanceSource::Scan,
                 'paired_time_in_id' => $type === AttendanceType::TimeOut ? $openTimeIn->id : null,

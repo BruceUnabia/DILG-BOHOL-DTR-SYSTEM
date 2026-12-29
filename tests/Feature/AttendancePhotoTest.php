@@ -48,6 +48,36 @@ test('a scan stores a watermarked photo privately and authorized reviewers can o
     expect($response->streamedContent())->toBe($jpeg);
 });
 
+test('an interrupted submission can be verified by its owner even after a later punch', function () {
+    Storage::fake('local');
+    $this->travelTo(now()->setTime(8, 0));
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
+    scanWorkplaceCode($this, $employee);
+    $reference = session('dtr.attendance_ticket.reference');
+    $url = route('attendance.receipt', $reference);
+    $this->getJson($url)->assertExactJson(['data' => null]);
+
+    $location = insideLocation($employee->defaultWorkplace);
+    $receipt = $this->postJson(route('attendance.store'), [
+        'type' => 'time_in', 'reference' => $reference, 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertCreated()->json('data.transaction_number');
+
+    scanWorkplaceCode($this, $employee);
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_out', 'reference' => $reference, 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertUnprocessable()->assertJsonValidationErrors('code');
+    $this->postJson(route('attendance.store'), [
+        'type' => 'time_out', 'photo' => fakeSelfie(320, 320), ...$location,
+    ])->assertCreated();
+
+    $this->getJson($url)->assertOk()->assertJsonPath('data.transaction_number', $receipt)
+        ->assertJsonPath('data.type', 'time_in')->assertJsonMissingPath('data.geofence_status')
+        ->assertJsonMissingPath('data.distance_meters')->assertJsonMissingPath('data.photo');
+    expect($employee->attendanceRecords()->count())->toBe(2);
+    $this->actingAs(employeeAt()->user)->getJson($url)->assertExactJson(['data' => null]);
+});
+
 test('missing or invalid photos leave the punch unrecorded and allow a retry', function () {
     $disk = Storage::fake('local');
     $employee = employeeAt();

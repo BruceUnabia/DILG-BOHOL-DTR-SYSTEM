@@ -5,19 +5,19 @@ import type { RequestStatus } from '@/types/dtr';
 
 defineProps<{ status: RequestStatus | 'awaiting' }>();
 
-const tones: Record<RequestStatus | 'awaiting', BadgeTone> = {
-    awaiting: 'yellow',
-    pending: 'yellow',
-    endorsed: 'blue',
-    returned: 'violet',
-    approved: 'green',
-    rejected: 'red',
-};
+const statuses = {
+    awaiting: { label: 'Awaiting', tone: 'yellow' },
+    pending: { label: 'Awaiting review', tone: 'yellow' },
+    endorsed: { label: 'Endorsed', tone: 'blue' },
+    returned: { label: 'Returned', tone: 'violet' },
+    approved: { label: 'Approved', tone: 'green' },
+    rejected: { label: 'Rejected', tone: 'red' },
+} satisfies Record<
+    RequestStatus | 'awaiting',
+    { label: string; tone: BadgeTone }
+>;
 </script>
 
 <template>
-    <StatusBadge
-        :tone="tones[status]"
-        :label="status.charAt(0).toUpperCase() + status.slice(1)"
-    />
+    <StatusBadge v-bind="statuses[status]" />
 </template>

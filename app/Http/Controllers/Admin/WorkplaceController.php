@@ -61,7 +61,7 @@ class WorkplaceController extends Controller
 
     public function previewQr(Request $request, Workplace $workplace, AccessCodeService $codes): HttpResponse
     {
-        abort_unless($request->user()->canAccessWorkplace($workplace->id), 404);
+        abort_unless($workplace->is_active && $request->user()->canAccessWorkplace($workplace->id), 404);
         $url = $codes->permanent($workplace, $request->user())->qrPayload();
 
         return $this->qrImage($url);
@@ -69,7 +69,7 @@ class WorkplaceController extends Controller
 
     public function downloadQr(Request $request, Workplace $workplace, string $format, AccessCodeService $codes): HttpResponse
     {
-        abort_unless($request->user()->canAccessWorkplace($workplace->id), 404);
+        abort_unless($workplace->is_active && $request->user()->canAccessWorkplace($workplace->id), 404);
         $url = $codes->permanent($workplace, $request->user())->qrPayload();
         $filename = 'workplace-'.$workplace->id.'-qr.'.$format;
 

@@ -2,10 +2,14 @@
 import { Camera, RotateCcw } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { Button } from '@/components/ui/button';
-import { canvasToJpeg } from '@/lib/dtr';
+import {
+    cameraAvailabilityError,
+    cameraErrorMessage,
+    canvasToJpeg,
+} from '@/lib/dtr';
 
-const props = defineProps<{ busy?: boolean }>();
-const emit = defineEmits<{ captured: [file: File] }>();
+const props = defineProps<{ locating: boolean; locationMissing: boolean }>();
+const emit = defineEmits<{ captured: [file: File]; ready: [] }>();
 
 const video = ref<HTMLVideoElement | null>(null);
 const previewUrl = ref<string | null>(null);
@@ -16,13 +20,8 @@ let stream: MediaStream | null = null;
 let closed = false;
 
 async function startCamera(): Promise<void> {
-    error.value = null;
-
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-        error.value = 'The camera needs a secure (HTTPS) page.';
-
-        return;
-    }
+    error.value = cameraAvailabilityError();
+    if (error.value) return;
 
     try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -42,12 +41,10 @@ async function startCamera(): Promise<void> {
         video.value.srcObject = stream;
         await video.value.play();
         ready.value = !closed;
+        if (ready.value) emit('ready');
     } catch (exception) {
         stopCamera();
-        error.value =
-            exception instanceof Error && exception.name === 'NotAllowedError'
-                ? 'Camera permission was denied. Allow camera access in your browser settings.'
-                : 'Could not open the front camera.';
+        error.value = cameraErrorMessage(exception);
     }
 }
 
@@ -78,6 +75,7 @@ async function capture(): Promise<void> {
         previewUrl.value = URL.createObjectURL(blob);
         stopCamera();
     } catch {
+        stopCamera();
         error.value = 'Could not take the photo. Try again.';
     }
 }
@@ -114,6 +112,7 @@ defineExpose({ retake });
 <template>
     <div class="space-y-3">
         <div
+            v-show="!error"
             class="relative mx-auto aspect-[3/4] w-full max-w-xs overflow-hidden rounded-xl bg-neutral-900"
         >
             <video
@@ -137,14 +136,13 @@ defineExpose({ retake });
             </p>
         </div>
 
-        <p
-            v-if="error"
-            class="text-center text-sm text-amber-700 dark:text-amber-400"
-        >
-            {{ error }}
-        </p>
-
-        <div class="flex gap-2">
+        <div v-if="error" class="space-y-3">
+            <p role="alert" class="text-sm">{{ error }}</p>
+            <Button type="button" class="h-12 w-full" @click="startCamera"
+                ><RotateCcw /> Retry camera</Button
+            >
+        </div>
+        <div v-else class="flex gap-2">
             <Button
                 v-if="!previewUrl"
                 class="h-12 flex-1 text-base"
@@ -157,17 +155,17 @@ defineExpose({ retake });
                 <Button
                     variant="outline"
                     class="h-12 flex-1"
-                    :disabled="props.busy"
+                    :disabled="props.locating"
                     @click="retake"
                 >
                     <RotateCcw /> Retake
                 </Button>
                 <Button
                     class="h-12 flex-1 text-base"
-                    :disabled="props.busy"
+                    :disabled="props.locating || props.locationMissing"
                     @click="submit"
                 >
-                    {{ props.busy ? 'Sending…' : 'Use this photo' }}
+                    {{ props.locating ? 'Locating…' : 'Use this photo' }}
                 </Button>
             </template>
         </div>

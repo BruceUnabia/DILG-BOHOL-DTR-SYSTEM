@@ -1,7 +1,7 @@
 export const metrics = [
     { key: 'issued', label: 'Codes issued', view: 'issued' },
     { key: 'used', label: 'Codes used', view: 'used' },
-    { key: 'outside', label: 'Outside punches', view: 'outside' },
+    { key: 'outside', label: 'Entries outside the workplace', view: 'outside' },
     { key: 'outside_days', label: 'Days outside', view: 'outside' },
     { key: 'corrections', label: 'Corrections', view: 'corrections' },
     { key: 'unverified', label: 'Unverified GPS', view: 'unverified' },

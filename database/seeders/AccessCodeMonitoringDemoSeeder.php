@@ -39,7 +39,7 @@ class AccessCodeMonitoringDemoSeeder extends Seeder
             foreach ($names as $i => $name) {
                 $site = $i < 3 ? $field : $office;
                 $reviewer = $i < 3 ? $head : $hr;
-                $employee = $this->employee($name, $i + 1, $site, $i < 3 ? UserRole::FieldOfficer : UserRole::Opd);
+                $employee = $this->employee($name, $i + 1, $site, $i < 3 ? UserRole::FieldOfficer : UserRole::ProgramCoordinator);
                 $workday = $now->subWeekdays(2 + $i)->startOfDay();
                 $this->ticket($codes, $employee, $reviewer, $now->startOfMonth()->subDays(3 + $i)->setTime(8, 0), 'previous', 'Previous month office visit.', 'expired');
                 $arrival = null;
@@ -87,7 +87,7 @@ class AccessCodeMonitoringDemoSeeder extends Seeder
         $name .= ' (Demo)';
         $user = User::create(['name' => $name, 'email' => $email, 'password' => Str::random(64), 'role' => $role, 'is_active' => true]);
 
-        return Employee::create(['employee_code' => $code, 'full_name' => $name, 'position' => $role->label(),
+        return Employee::create(['employee_code' => $code, 'full_name' => $name, 'position' => $role === UserRole::ProgramCoordinator ? 'Program Coordinator' : $role->label(),
             'user_id' => $user->id, 'default_workplace_id' => $site->id, 'is_active' => true]);
     }
 

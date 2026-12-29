@@ -13,8 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
-use Laravel\Fortify\Contracts\PasskeyUser;
-use Laravel\Fortify\PasskeyAuthenticatable;
+use Illuminate\Support\Facades\Password;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
 /**
@@ -38,10 +37,10 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  */
 #[Fillable(['name', 'email', 'password', 'role', 'is_active', 'workplace_id'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'profile_picture_path'])]
-class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+    use HasFactory, Notifiable, TwoFactorAuthenticatable;
 
     /**
      * Mirror the column defaults so freshly created users are authorised correctly before a reload.
@@ -75,6 +74,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             if ($user->isDirty('is_active') && ! $user->is_active) {
                 $user->setRememberToken(null);
             }
+            if ($user->isDirty(['email', 'password', 'is_active'])) {
+                // Recovery tokens are indexed by the address in use when issued.
+                $previous = clone $user;
+                $previous->email = $user->getOriginal('email');
+                Password::deleteToken($previous);
+            }
+        });
+
+        static::deleting(function (User $user): void {
+            Password::deleteToken($user);
         });
     }
 
@@ -127,7 +136,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function requiresAttendanceLocation(): bool
     {
-        return in_array($this->role, [UserRole::FieldOfficer, UserRole::Opd], true);
+        return in_array($this->role, [UserRole::FieldOfficer, UserRole::ProgramCoordinator], true);
     }
 
     public function canAccessWorkplace(?int $workplaceId): bool

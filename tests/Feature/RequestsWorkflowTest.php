@@ -113,10 +113,12 @@ test('approving a missing time-out adds a correction time-out and keeps the orig
             'attendance_record_id' => $timeIn->id,
             'proposed_time' => $attendanceDay->copy()->setTime(17, 0)->toDateTimeString(),
             'reason' => 'Phone battery died.',
+            'proposed_details' => 'Obsolete field',
         ])
         ->assertRedirect(route('corrections.index'));
 
     $correction = CorrectionRequest::sole();
+    expect($correction->proposed_details)->toBeNull();
 
     $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
         ->post(route('admin.corrections.review', $correction), ['decision' => 'approve'])
@@ -267,7 +269,7 @@ test('rejecting a correction leaves attendance untouched', function () {
     $correction = CorrectionRequest::factory()->create(['employee_id' => $employee->id, 'type' => 'missing_time_in']);
 
     $this->actingAs(User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]))
-        ->post(route('admin.corrections.review', $correction), ['decision' => 'reject', 'notes' => 'No evidence']);
+        ->post(route('admin.corrections.review', $correction), ['decision' => 'reject', 'rejection_reason' => 'Check the work date.', 'notes' => 'No evidence']);
 
     expect($correction->fresh()->status)->toBe(RequestStatus::Rejected)
         ->and(AttendanceRecord::count())->toBe(0);
@@ -307,7 +309,7 @@ test('employees cannot review requests', function () {
 
 test('overlapping corrections are blocked at filing and again for older duplicates at HR approval', function () {
     $employee = employeeAt();
-    $employee->user->update(['role' => UserRole::Opd]);
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
     $day = today()->subDay()->toDateString();
     $payload = ['type' => 'missing_time_in', 'proposed_time' => $day.' 08:00', 'proposed_end_time' => $day.' 12:00', 'reason' => 'Missed morning punches'];
     $this->actingAs($employee->user)->post(route('corrections.store'), $payload)->assertSessionHasNoErrors();
@@ -330,6 +332,22 @@ test('attendance defaults to work date and lets HR find duplicate punches by rec
     $filter = ['date_from' => today()->toDateString(), 'exception' => 'duplicate'];
     $this->actingAs(User::factory()->humanResources()->create())->get(route('admin.attendance.index', $filter))->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
     $this->get(route('admin.attendance.index', [...$filter, 'date_basis' => 'recorded']))->assertInertia(fn (Assert $page) => $page->has('records.data', 2));
+});
+
+test('duplicate review shows both punches only within the reviewer’s assignment', function () {
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::FieldOfficer]);
+    $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create(['effective_at' => today()->subDay()->setTime(8, 0)]);
+    $departure = AttendanceRecord::factory()->timeOutFor($arrival)->create(['effective_at' => today()->subDay()->setTime(17, 0)]);
+    $correction = CorrectionRequest::factory()->for($employee)->create(['attendance_record_id' => $arrival->id, 'type' => 'duplicate_attendance']);
+    $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $employee->default_workplace_id]);
+    $this->actingAs($head)->get(route('admin.corrections.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('requests.data.0.paired_time', $departure->effective_at->toIso8601String()));
+    $correction->update(['attendance_record_id' => $departure->id]);
+    $arrival->update(['workplace_id' => employeeAt()->default_workplace_id]);
+    $this->get(route('admin.corrections.index'))->assertInertia(fn (Assert $page) => $page->where('requests.data.0.paired_time', null));
+    $this->actingAs(User::factory()->humanResources()->create())->get(route('admin.corrections.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('requests.data.0.paired_time', $arrival->effective_at->toIso8601String()));
 });
 
 test('an unchanged time and a second duplicate report for the paired punch are refused', function () {

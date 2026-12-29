@@ -38,6 +38,7 @@ const props = defineProps<{
     configured: boolean;
     cleanup: boolean;
     stats: { failed: number; notTransferred: number; transferred: number };
+    waitingCount: number;
     canTransfer: boolean;
     transferring: boolean;
     storageIssue: boolean;
@@ -73,6 +74,7 @@ const { start, stop } = usePoll(
             'stats',
             'transferring',
             'canTransfer',
+            'waitingCount',
             'stalled',
             'storageIssue',
             'failures',
@@ -155,6 +157,60 @@ watch(
             >
         </div>
 
+        <div
+            v-if="stats.failed"
+            class="space-y-3 rounded-xl border bg-card p-5"
+        >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-semibold">Failed transfers</h3>
+                <Form
+                    v-bind="transfer.form()"
+                    v-slot="{ processing, errors }"
+                    preserve-scroll
+                >
+                    <input type="hidden" name="trigger" value="retry" />
+                    <Button
+                        type="submit"
+                        class="min-h-11"
+                        :disabled="!ready || processing"
+                    >
+                        <RotateCcw />{{
+                            processing
+                                ? 'Queueing…'
+                                : 'Retry ' +
+                                  stats.failed.toLocaleString() +
+                                  ' failed ' +
+                                  (stats.failed === 1 ? 'photo' : 'photos')
+                        }}
+                    </Button>
+                    <p
+                        v-for="error in errors"
+                        :key="error"
+                        role="alert"
+                        class="text-destructive"
+                    >
+                        {{ error }}
+                    </p></Form
+                >
+            </div>
+            <p
+                v-for="failure in failures"
+                :key="failure.record"
+                class="wrap-anywhere"
+            >
+                <Link
+                    class="mr-2 text-primary underline"
+                    :href="show(failure.record)"
+                    >Record #{{ failure.record }}</Link
+                >
+                {{ failure.reason ?? 'Transfer failed.' }}
+            </p>
+            <Link
+                class="inline-block text-primary underline"
+                :href="attendance({ query: { photo_status: 'failed' } })"
+                >View all failed transfers</Link
+            >
+        </div>
         <section class="space-y-4 rounded-xl border bg-card p-5">
             <Form
                 v-bind="transfer.form()"
@@ -182,8 +238,8 @@ watch(
                                 Transferred until verified.</template
                             >
                             <template v-else-if="canTransfer"
-                                >Transfer all waiting photos, or choose a date
-                                range.</template
+                                >All workplaces are included. Choose dates to
+                                limit the transfer.</template
                             >
                             <template v-else
                                 >No photos are waiting to be
@@ -231,53 +287,16 @@ watch(
                                 ? 'Queueing…'
                                 : byDate && canTransfer
                                   ? 'Transfer by date'
-                                  : 'Transfer all photos'
+                                  : waitingCount
+                                    ? 'Transfer ' +
+                                      waitingCount.toLocaleString() +
+                                      ' waiting ' +
+                                      (waitingCount === 1 ? 'photo' : 'photos')
+                                    : 'Transfer photos'
                         }}
                     </Button>
                 </fieldset>
             </Form>
-            <div v-if="stats.failed" class="space-y-3 border-t pt-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="font-semibold">Recent failed transfers</h3>
-                    <Form
-                        v-bind="transfer.form()"
-                        v-slot="{ processing }"
-                        preserve-scroll
-                    >
-                        <input type="hidden" name="trigger" value="retry" />
-                        <Button
-                            type="submit"
-                            variant="outline"
-                            class="min-h-11"
-                            :disabled="!ready || processing"
-                        >
-                            <RotateCcw />{{
-                                processing
-                                    ? 'Queueing…'
-                                    : 'Retry failed transfers'
-                            }}
-                        </Button>
-                    </Form>
-                </div>
-                <p
-                    v-for="failure in failures"
-                    :key="failure.record"
-                    class="wrap-anywhere"
-                >
-                    <Link
-                        class="mr-2 text-primary underline"
-                        :href="show(failure.record)"
-                        >Record #{{ failure.record }}</Link
-                    >
-                    {{ failure.reason ?? 'Transfer failed.' }}
-                </p>
-                <Link
-                    v-if="stats.failed > failures.length"
-                    class="inline-block text-primary underline"
-                    :href="attendance({ query: { photo_status: 'failed' } })"
-                    >View all failed transfers</Link
-                >
-            </div>
         </section>
 
         <details class="rounded-xl border bg-card px-5" :open="!ready">

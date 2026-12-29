@@ -153,7 +153,7 @@ const todayQuery = { date_basis: 'recorded', date_from: today, date_to: today };
                     <h2 class="text-sm font-semibold">Latest transactions</h2>
                     <Link
                         :href="attendance()"
-                        class="text-sm text-primary hover:underline"
+                        class="inline-flex min-h-11 items-center text-sm text-primary hover:underline"
                         >View all</Link
                     >
                 </div>
@@ -197,7 +197,7 @@ const todayQuery = { date_basis: 'recorded', date_from: today, date_to: today };
                                 <td class="px-4 py-2">
                                     <Link
                                         :href="showRecord(record.id)"
-                                        class="font-mono text-primary hover:underline"
+                                        class="font-mono text-primary hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                                         >{{ record.transaction_number }}</Link
                                     >
                                 </td>
@@ -207,7 +207,7 @@ const todayQuery = { date_basis: 'recorded', date_from: today, date_to: today };
                                         :href="
                                             employeeProfile(record.employee.id)
                                         "
-                                        class="text-primary underline-offset-4 hover:underline"
+                                        class="text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                                         ><EmployeeIdentity
                                             :name="record.employee.full_name"
                                             :office="

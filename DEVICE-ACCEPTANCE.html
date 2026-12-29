@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Device acceptance | DILG Bohol DTR</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #fffcf6;
+                color: #292524;
+                font:
+                    1rem/1.5 system-ui,
+                    sans-serif;
+                overflow-wrap: anywhere;
+            }
+            body:before {
+                display: block;
+                content: '';
+                height: 5px;
+                background: linear-gradient(90deg, #ce1126 72%, #fcd116 72%);
+            }
+            main {
+                max-width: 56rem;
+                margin: auto;
+                padding: 1.2rem clamp(0.8rem, 4vw, 2rem) 5rem;
+            }
+            h1 {
+                font-size: clamp(1.65rem, 5vw, 2.3rem);
+                line-height: 1.15;
+                letter-spacing: -0.04em;
+                margin: 0.45rem 0;
+            }
+            h2 {
+                font-size: 1.12rem;
+                margin: 0;
+            }
+            p {
+                margin: 0.5rem 0 1rem;
+            }
+            small,
+            .muted {
+                font-size: 0.88rem;
+                color: #605951;
+            }
+            small {
+                font-weight: 650;
+                letter-spacing: 0.03em;
+            }
+            section,
+            details {
+                border: 1px solid #ded8cf;
+                border-radius: 0.85rem;
+                background: white;
+                margin: 0.75rem 0;
+                padding: 1rem;
+            }
+            summary {
+                cursor: pointer;
+                min-height: 44px;
+                align-content: center;
+                font-weight: 650;
+            }
+            label {
+                display: grid;
+                align-content: start;
+                min-width: 0;
+                gap: 0.25rem;
+                font-size: 0.9rem;
+                font-weight: 600;
+            }
+            input,
+            select,
+            textarea,
+            button {
+                font: 400 1rem/1.4 system-ui;
+                min-height: 44px;
+                min-width: 0;
+                width: 100%;
+                padding: 0.6rem;
+                border-radius: 0.5rem;
+                background: white;
+                color: #292524;
+                border: 1px solid #948a84;
+            }
+            textarea {
+                resize: vertical;
+            }
+            button {
+                cursor: pointer;
+                font-weight: 600;
+            }
+            button.primary {
+                background: #292524;
+                color: white;
+            }
+            :focus-visible {
+                outline: 3px solid #815600;
+                outline-offset: 3px;
+            }
+            .grid {
+                display: grid;
+                grid-template-columns: repeat(
+                    auto-fit,
+                    minmax(min(100%, 12rem), 1fr)
+                );
+                gap: 0.8rem;
+                margin: 0.8rem 0;
+            }
+            progress {
+                width: 100%;
+                accent-color: #17654c;
+            }
+            .heading {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.5rem;
+            }
+            .result {
+                padding: 0.8rem 1rem;
+                border-left: 3px solid #bb8702;
+                background: #fff9e6;
+            }
+            details.case[open] summary {
+                padding-bottom: 0.7rem;
+                border-bottom: 1px solid #eee;
+            }
+            .badge {
+                display: inline-block;
+                border-radius: 0.4rem;
+                padding: 0.2rem 0.52rem;
+                background: #f0eee9;
+                font-size: 0.85rem;
+            }
+            [data-state='Pass'] .badge {
+                color: #075136;
+                background: #ddf6ea;
+            }
+            [data-state='Fail'] .badge {
+                color: #991629;
+                background: #ffebec;
+            }
+            [data-state='Blocked'] .badge {
+                color: #704200;
+                background: #fff2bf;
+            }
+            #notice {
+                margin: 0;
+                font-size: 0.9rem;
+            }
+            #notice.warn {
+                color: #991629;
+            }
+            #list summary {
+                list-style: none;
+            }
+            #list summary::-webkit-details-marker {
+                display: none;
+            }
+            #list summary:after {
+                content: '+';
+                font-size: 1.25rem;
+            }
+            #list details[open] summary:after {
+                content: '−';
+            }
+            #list summary strong {
+                flex: 1 1 12rem;
+            }
+            #list small {
+                display: block;
+                font-weight: 500;
+            }
+            @media print {
+                .controls,
+                button {
+                    display: none;
+                }
+                details,
+                section {
+                    break-inside: avoid;
+                }
+                main {
+                    padding: 0;
+                }
+                body {
+                    background: white;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <small
+                >DILG BOHOL &nbsp; / &nbsp; DAILY TIME RECORD &nbsp; / &nbsp;
+                8.3C</small
+            >
+            <h1>Device acceptance</h1>
+            <p>
+                Run each task on a real phone. Use this sheet on a separate
+                screen while the tester works. Record observations before giving
+                help.
+            </p>
+            <details>
+                <summary>Setup and release criteria</summary>
+                <ol>
+                    <li>
+                        Use an isolated HTTPS test site reachable from both
+                        phones. Print its own workplace QR code. Keep test
+                        photos out of production and live Drive transfers.
+                    </li>
+                    <li>
+                        Use the demo accounts FODemo, PCDemo, CHDemo, HRDemo and
+                        PDDemo or equivalent test accounts. Prepare separate
+                        eligible shifts for repeat tests, realistic request
+                        history and a second office. Avoid simultaneous sign-ins
+                        with one account.
+                    </li>
+                    <li>
+                        Tell participants when a test captures a photo and
+                        location. Use consenting testers and sample documents.
+                        Keep credentials, codes, coordinates, names and photos
+                        out of notes and exports.
+                    </li>
+                    <li>
+                        Verify each submitted punch against History and HR
+                        records before starting another. If a prerequisite is
+                        missing, mark Blocked and explain. Never mark a
+                        simulated result as a device pass.
+                    </li>
+                    <li>
+                        Export a copy before retesting. Keep the original
+                        failure, record the fix build and outcome, and repeat
+                        affected tasks. Remove test captures and sessions from
+                        the isolated environment after review.
+                    </li>
+                </ol>
+                <p>
+                    <strong>Critical</strong> &middot; Stop release for
+                    unauthorized disclosure, wrong reviewer, missing or
+                    duplicate records or decisions, incorrect DTR credit,
+                    unreachable history or blocked submissions.
+                </p>
+                <p>
+                    <strong>Major</strong> &middot; A core task requires help or
+                    a workaround. <strong>Minor</strong> &middot; A cosmetic or
+                    wording problem leaves the task usable.
+                </p>
+                <p>
+                    Review both device reports together. Resolve critical
+                    defects and repeat failed or blocked cases before sign-off.
+                    Completion counts alone do not approve a release.
+                </p>
+            </details>
+            <section>
+                <h2>Test run</h2>
+                <div class="grid">
+                    <label
+                        >Phone browser<select id="platform">
+                            <option>Android Chrome</option>
+                            <option>iPhone Safari</option>
+                        </select></label
+                    >
+                    <label
+                        >Device and OS<input
+                            id="device"
+                            placeholder="Model and OS version"
+                    /></label>
+                    <label>Browser version<input id="browser" /></label>
+                    <label
+                        >Test build<input
+                            id="build"
+                            placeholder="Build or commit ID"
+                    /></label>
+                    <label>Test date<input id="date" type="date" /></label>
+                    <label
+                        >Tester alias<input id="tester" placeholder="Team code"
+                    /></label>
+                </div>
+                <p id="summary" role="status"></p>
+                <progress id="bar" aria-label="Passed checks"></progress>
+                <div class="controls grid">
+                    <label
+                        >Show cases<select id="filter">
+                            <option>All cases</option>
+                            <option>Not run</option>
+                            <option>Pass</option>
+                            <option>Fail</option>
+                            <option>Blocked</option>
+                        </select></label
+                    >
+                    <label
+                        >Report<button id="download" class="primary">
+                            Export CSV
+                        </button></label
+                    >
+                </div>
+                <p id="notice" role="status"></p>
+                <p class="muted">
+                    Results are stored locally per platform. The summary counts
+                    original results. Record retests separately. Export all
+                    cases before moving or closing the file. Nothing is
+                    uploaded.
+                </p>
+            </section>
+            <div id="list"></div>
+            <p id="empty" hidden>No cases match this filter.</p>
+        </main>
+        <script>
+            const cases = [
+                [
+                    '01',
+                    'Setup',
+                    'FO or PC',
+                    'Sign in on the phone',
+                    'Open the test site in the selected browser. Enter an incorrect password once, then sign in with the assigned demo account.',
+                    'The error identifies the field. The keyboard can be dismissed and Home shows the correct employee.',
+                ],
+                [
+                    '02',
+                    'Camera',
+                    'FO or PC',
+                    'Recover camera access',
+                    'Start a punch, deny camera permission and check the message. Allow the camera in browser and device settings. Tap Retry camera.',
+                    'The scanner opens again. If the browser reloads the page, record that behavior. No punch is saved.',
+                ],
+                [
+                    '03',
+                    'Camera',
+                    'FO or PC',
+                    'Scan the printed code',
+                    'Scan an unrelated QR first. Choose Scan again and scan the printed workplace QR in normal office lighting.',
+                    'The invalid code does not loop. The valid code opens confirmation once and shows the right office.',
+                ],
+                [
+                    '04',
+                    'Camera',
+                    'FO or PC',
+                    'Retake a photo',
+                    'Continue to the front camera. Take a photo, choose Retake, then close the dialog without submitting.',
+                    'The second preview replaces the first. Closing releases the camera and History has no new entry.',
+                ],
+                [
+                    '05',
+                    'Location',
+                    'FO or PC',
+                    'Recover location access',
+                    'Deny location when prompted. Take a selfie. Restore permission and tap Retry location without reloading.',
+                    'The app explains why location is needed. Submission stays unavailable until a reading is obtained. The photo survives an in-page retry.',
+                ],
+                [
+                    '06',
+                    'Attendance',
+                    'PC',
+                    'Record one time-in',
+                    'Start off duty. Scan, confirm, take the photo and quickly tap Use this photo twice. Compare the receipt, History and DTR.',
+                    'One transaction appears with the correct office and time. No second punch is created.',
+                ],
+                [
+                    '07',
+                    'Attendance',
+                    'PC',
+                    'Close the shift',
+                    'After 06, scan again for time-out. Review the confirmation and the same day in History and DTR.',
+                    'One time-out closes the original time-in. Home shows off duty and the pair appears once.',
+                ],
+                [
+                    '08',
+                    'Attendance',
+                    'FO',
+                    'Check time boundaries',
+                    'Use an eligible day with no punches. Try a future time or noon as time-in, then a valid morning time. After noon, submit a valid time-out using a fresh scan.',
+                    'The invalid time is rejected. The selected valid times appear once. No second pair is available for the day.',
+                ],
+                [
+                    '09',
+                    'Attendance',
+                    'FO and Cluster Head',
+                    'Use an approved code',
+                    'Use a fresh eligible FO account. Request a code, have the assigned Cluster Head approve it, then use the code with a photo and location. Attempt reuse.',
+                    'One punch succeeds. Reuse fails. A code never bypasses photo or location requirements.',
+                ],
+                [
+                    '10',
+                    'Attendance',
+                    'PC',
+                    'Let the scan expire',
+                    'Start a valid scan. Wait beyond the configured ticket lifetime, five minutes by default, before submitting.',
+                    'The app asks for a fresh scan or code. No attendance entry was added.',
+                ],
+                [
+                    '11',
+                    'Connection',
+                    'PC',
+                    'Disconnect during upload',
+                    'On a fresh punch, switch off both Wi-Fi and mobile data just after tapping submit. Reconnect and check the result before trying again.',
+                    'If interrupted, Check again only checks the original transaction. A confirmed entry has one matching receipt. If the upload finished before interruption, repeat on a fresh punch.',
+                ],
+                [
+                    '12',
+                    'Connection',
+                    'PC',
+                    'Refresh before confirmation',
+                    'With an unconfirmed submission, reload the same tab. Reconnect, then check History. If the interruption cannot be reproduced, mark Blocked.',
+                    'The same attempt is checked again. An older entry is never presented as its receipt. No duplicate is sent.',
+                ],
+                [
+                    '13',
+                    'Connection',
+                    'PC',
+                    'Wait on a slow connection',
+                    'Use a slow test network. Start a fresh upload and observe the screen after 8 seconds. If still pending after 45 seconds, observe recovery.',
+                    'A slow upload shows progress and a stalled one switches to verification. The screen does not stay locked. Record which timing thresholds were reached.',
+                ],
+                [
+                    '14',
+                    'Connection',
+                    'PC',
+                    'Recover an expired session',
+                    'Have the test coordinator expire only this demo session before submission. Sign in again in the same tab.',
+                    'The app offers sign-in, then checks the pending attempt. Review History before retrying. No duplicate appears.',
+                ],
+                [
+                    '15',
+                    'Usability',
+                    'FO or PC',
+                    'Find a past request',
+                    'Using a prepared account with over 30 requests, locate an older rejected request by work month. Open its details and return.',
+                    'Target 30 seconds. The outcome and employee-facing reason are visible. The list retains the selected filters.',
+                ],
+                [
+                    '16',
+                    'Usability',
+                    'FO or PC',
+                    'Use a screen reader',
+                    'Enable TalkBack or VoiceOver. Open History, apply a filter with no results, then open Corrections and enter an invalid date range.',
+                    'Controls have clear names. Empty results and the date error are announced. Focus remains usable with the keyboard open.',
+                ],
+                [
+                    '17',
+                    'Usability',
+                    'FO or PC',
+                    'Test large text and rotation',
+                    'At 200% browser zoom or the largest available text setting, rotate the phone. Open a request with a long reason and multiple test attachments. Switch theme and close it.',
+                    'Text and controls remain reachable. The dialog can scroll and close. Record the exact setting, theme and any clipping.',
+                ],
+                [
+                    '18',
+                    'Review',
+                    'Cluster Head',
+                    'Find an assigned employee',
+                    'Open Users. Find a demo Field Officer by name or ID, open View, then search for a demo employee in a different office.',
+                    'Target 20 seconds. The assigned profile opens and the other office’s employee is absent.',
+                ],
+                [
+                    '19',
+                    'Review',
+                    'FO, Cluster Head and HR',
+                    'Review Official Business',
+                    'File a test trip with two sample attachments. The assigned Cluster Head reviews and accepts it. Check the DTR, then let HR approve.',
+                    'The employee sees Awaiting until HR approval. Only final approval credits the DTR. Each queue updates once.',
+                ],
+                [
+                    '20',
+                    'Review',
+                    'PC and HR',
+                    'Review a PC request',
+                    'File PC Official Business. Have HR reject it with a sample reason. Check the employee’s details and DTR.',
+                    'The request goes directly to HR. Rejected and the reason are visible. No credit is applied.',
+                ],
+                [
+                    '21',
+                    'Review',
+                    'FO, PC and reviewers',
+                    'Correct missed time-outs',
+                    'Using prepared missing time-outs, file separate corrections for FO and PC. Approve through the assigned reviewers. Check both DTRs.',
+                    'The Cluster Head completes the FO correction and HR completes the PC correction. Each DTR changes once.',
+                ],
+                [
+                    '22',
+                    'Review',
+                    'HR',
+                    'Verify attendance evidence',
+                    'Compare the test transaction IDs from History with HR Attendance Records. Check time, office, location accuracy and photo access using only demo accounts.',
+                    'Each intended punch has one matching record and photo. Employee receipts show no staff-only review data. Record discrepancies without copying sensitive data.',
+                ],
+                [
+                    '23',
+                    'Review',
+                    'Provincial Director',
+                    'Verify read-only access',
+                    'Open the test employee’s attendance and DTR. Inspect available actions and return to the list.',
+                    'The expected records are readable. Review and editing controls are unavailable.',
+                ],
+                [
+                    '24',
+                    'Usability',
+                    'All roles',
+                    'Collect feedback',
+                    'Ask each tester which task was hardest, what they expected, and what would make the next attempt easier. Record their words anonymously.',
+                    'Feedback covers FO, PC, Cluster Head, HR and Provincial Director. Link each reproducible issue to the relevant case.',
+                ],
+            ];
+            const $ = (id) => document.getElementById(id);
+            const metadata = ['device', 'browser', 'build', 'date', 'tester'];
+            const fields = {
+                result: ['Result', ['Not run', 'Pass', 'Fail', 'Blocked']],
+                network: [
+                    'Network',
+                    [
+                        'Unspecified',
+                        'Wi-Fi',
+                        'Mobile data',
+                        'Network switch',
+                        'Offline',
+                    ],
+                ],
+                elapsed: ['Seconds', 'number'],
+                turns: ['Wrong turns', 'number'],
+                help: ['Help needed', ['Unknown', 'No', 'Yes']],
+                observed: ['Actual result or feedback', 'textarea'],
+                severity: [
+                    'Severity',
+                    ['Unassigned', 'Critical', 'Major', 'Minor'],
+                ],
+                defect: ['Defect ID', 'text'],
+                owner: ['Owner alias', 'text'],
+                steps: [
+                    'Steps to reproduce and redacted evidence reference',
+                    'textarea',
+                ],
+                fix: ['Fix build', 'text'],
+                retest: ['Retest', ['Not run', 'Pass', 'Fail', 'Blocked']],
+                notes: ['Retest date, tester alias and result', 'textarea'],
+            };
+            const key = () => 'dtr-acceptance-v1-' + $('platform').value;
+            let run;
+            const inMemory = new Map();
+            function load() {
+                run = {};
+                $('notice').className = '';
+                $('notice').textContent = '';
+                try {
+                    run =
+                        inMemory.get(key()) ||
+                        JSON.parse(localStorage.getItem(key())) ||
+                        {};
+                } catch {
+                    warn();
+                }
+                inMemory.set(key(), run);
+                for (const name of metadata) $(name).value = run[name] || '';
+                $('filter').value = 'All cases';
+                $('list').replaceChildren();
+                for (const [id, group, role, title, task, expected] of cases) {
+                    const row = (run[id] ||= {});
+                    const card = document.createElement('details');
+                    card.id = 'case' + id;
+                    card.className = 'case';
+                    card.innerHTML =
+                        '<summary class="heading"><strong>' +
+                        id +
+                        ' &middot; ' +
+                        title +
+                        '<small>' +
+                        group +
+                        ' / ' +
+                        role +
+                        '</small></strong><span class="badge"></span></summary><p>' +
+                        task +
+                        '</p><p class="result"><b>Expected</b> &middot; ' +
+                        expected +
+                        '</p><div class="grid"></div><details><summary>Defect and retest</summary><div class="grid"></div></details>';
+                    const grids = card.querySelectorAll('.grid');
+                    let defect = false;
+                    for (const [name, [title, kind]] of Object.entries(
+                        fields,
+                    )) {
+                        if (name === 'severity') defect = true;
+                        const label = document.createElement('label');
+                        label.textContent = title;
+                        const input = document.createElement(
+                            Array.isArray(kind)
+                                ? 'select'
+                                : kind === 'textarea'
+                                  ? 'textarea'
+                                  : 'input',
+                        );
+                        if (Array.isArray(kind)) {
+                            for (const choice of kind)
+                                input.add(new Option(choice, choice));
+                        } else if (kind === 'textarea') {
+                            input.rows = 3;
+                            label.style.gridColumn = '1/-1';
+                        } else {
+                            input.type = kind;
+                            if (kind === 'number') input.min = '0';
+                        }
+                        input.name = name;
+                        if (row[name] !== undefined) input.value = row[name];
+                        input.addEventListener('input', () => {
+                            row[name] = input.value;
+                            if (
+                                name === 'result' &&
+                                ['Fail', 'Blocked'].includes(input.value)
+                            )
+                                card.querySelector('details').open = true;
+                            save();
+                            update();
+                        });
+                        label.append(input);
+                        grids[Number(defect)].append(label);
+                    }
+                    card.addEventListener('toggle', update);
+                    $('list').append(card);
+                }
+                update();
+            }
+            function warn() {
+                $('notice').className = 'warn';
+                $('notice').textContent =
+                    'Local saving is unavailable. Export before switching platforms or leaving this page.';
+            }
+            function save() {
+                try {
+                    localStorage.setItem(key(), JSON.stringify(run));
+                } catch {
+                    warn();
+                }
+            }
+            function status(row) {
+                return row.result || 'Not run';
+            }
+            function update() {
+                const counts = { 'Not run': 0, Pass: 0, Fail: 0, Blocked: 0 };
+                let visible = 0;
+                for (const [id] of cases) {
+                    const card = $('case' + id),
+                        state = status(run[id]);
+                    counts[state]++;
+                    card.dataset.state = state;
+                    card.querySelector('.badge').textContent = state;
+                    card.hidden =
+                        !card.open &&
+                        !['All cases', state].includes($('filter').value);
+                    if (!card.hidden) visible++;
+                }
+                $('empty').hidden = visible > 0;
+                $('summary').textContent =
+                    counts.Pass +
+                    ' of ' +
+                    cases.length +
+                    ' passed · ' +
+                    counts.Fail +
+                    ' failed · ' +
+                    counts.Blocked +
+                    ' blocked · ' +
+                    counts['Not run'] +
+                    ' not run';
+                $('bar').max = cases.length;
+                $('bar').value = counts.Pass;
+            }
+            function cell(value) {
+                let text = String(value ?? '');
+                if (/^\s*[=+@-]/.test(text)) text = "'" + text;
+                return '"' + text.replaceAll('"', '""') + '"';
+            }
+            $('download').onclick = () => {
+                const platform = $('platform').value;
+                const rows = [
+                    [
+                        'Platform',
+                        ...metadata,
+                        'Case',
+                        'Group',
+                        'Role',
+                        'Title',
+                        'Task',
+                        'Expected',
+                        ...Object.values(fields).map((f) => f[0]),
+                    ],
+                ];
+                for (const entry of cases) {
+                    const row = run[entry[0]];
+                    rows.push([
+                        platform,
+                        ...metadata.map((k) => run[k]),
+                        ...entry,
+                        ...Object.entries(fields).map(
+                            ([k, [, kind]]) =>
+                                row[k] ?? (Array.isArray(kind) ? kind[0] : ''),
+                        ),
+                    ]);
+                }
+                const csv = rows
+                    .map((row) => row.map(cell).join(','))
+                    .join('\r\n');
+                const anchor = document.createElement('a');
+                anchor.href = URL.createObjectURL(
+                    new Blob(['\uFEFF', csv], {
+                        type: 'text/csv;charset=utf-8',
+                    }),
+                );
+                anchor.download =
+                    'DTR-83C-' +
+                    platform.replace(' ', '-') +
+                    '-' +
+                    (run.date || 'undated') +
+                    '.csv';
+                document.body.append(anchor);
+                anchor.click();
+                anchor.remove();
+                setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
+            };
+            for (const name of metadata)
+                $(name).oninput = () => {
+                    run[name] = $(name).value;
+                    save();
+                };
+            $('filter').onchange = () => {
+                for (const card of document.querySelectorAll('.case'))
+                    card.open = false;
+                update();
+            };
+            $('platform').onchange = load;
+            load();
+        </script>
+    </body>
+</html>

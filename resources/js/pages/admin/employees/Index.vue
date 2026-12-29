@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { Head, Link, usePage, useRemember } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 import { Eye, Pencil, Search, ShieldCheck, UserPlus, Users } from '@lucide/vue';
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui';
-import { computed, unref } from 'vue';
+import { computed, reactive } from 'vue';
+import { useAutoFilters } from '@/composables/useAutoFilters';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
+import PaginationLinks from '@/components/dtr/PaginationLinks.vue';
+import type { Paginated } from '@/types/dtr';
 import StatusBadge from '@/components/dtr/StatusBadge.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -10,6 +14,8 @@ import { getInitials } from '@/composables/useInitials';
 import { index as attendance } from '@/routes/admin/attendance';
 import { create, edit, index, show, staff } from '@/routes/admin/employees';
 
+import { useListContext } from '@/composables/useListContext';
+const { detailOptions, rememberPosition } = useListContext();
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Accounts', href: index() }] },
 });
@@ -26,7 +32,6 @@ type Account = {
     department: string | null;
     code: string | null;
     workplace: string | null;
-    workplaceId: number | null;
     active: boolean;
     records: number | null;
     profileUrl: string;
@@ -34,6 +39,18 @@ type Account = {
 };
 
 const props = defineProps<{
+    filters: {
+        tab: Tab;
+        search?: string;
+        status?: string;
+        role?: string;
+        workplace?: string;
+        sort?: Sort;
+    };
+    counts: Record<Tab, number>;
+    pagination: Pick<Paginated<unknown>, 'links' | 'from' | 'to' | 'total'>;
+    roles: string[];
+    workplaces: { id: number; name: string }[];
     canManageAccounts: boolean;
     canViewAttendance: boolean;
     officeAccounts: {
@@ -62,32 +79,19 @@ const props = defineProps<{
     }[];
 }>();
 
-const requestedTab = new URLSearchParams(usePage().url.split('?')[1]).get(
-    'tab',
-);
-const state = unref(
-    useRemember(
-        {
-            tab: (requestedTab === 'employees' ||
-            (!requestedTab && !props.officeAccounts.length)
-                ? 'employees'
-                : 'staff') as Tab,
-            search: '',
-            role: '',
-            workplace: '',
-            status: '',
-            sort: 'name' as Sort,
-        },
-        'Accounts/Directory',
-    ),
-);
-
-const isStaff = computed(() => state.tab === 'staff');
-const collator = new Intl.Collator('en-PH', {
-    sensitivity: 'base',
-    numeric: true,
+const state = reactive({
+    tab: props.filters.tab,
+    search: props.filters.search ?? '',
+    role: props.filters.role ?? '',
+    workplace: props.filters.workplace ?? '',
+    status: props.filters.status ?? '',
+    sort: props.filters.sort ?? 'name',
 });
-const byName = (a: Account, b: Account) => collator.compare(a.name, b.name);
+const isStaff = computed(() => state.tab === 'staff');
+const { busy, error, retryable, retry } = useAutoFilters(index.url(), () => ({
+    ...state,
+    role: isStaff.value ? state.role : undefined,
+}));
 const staffRows = computed<Account[]>(() =>
     props.officeAccounts.map((account) => ({
         id: account.id,
@@ -99,10 +103,9 @@ const staffRows = computed<Account[]>(() =>
         department: null,
         code: null,
         workplace: account.workplace,
-        workplaceId: account.workplace_id,
         active: account.is_active,
         records: null,
-        profileUrl: staff.url(account.id),
+        profileUrl: staff.url(account.id, detailOptions.value),
         editUrl: null,
     })),
 );
@@ -117,76 +120,17 @@ const employeeRows = computed<Account[]>(() =>
         department: employee.department,
         code: employee.employee_code,
         workplace: employee.workplace,
-        workplaceId: employee.workplace_id,
         active: employee.is_active,
         records: props.canViewAttendance
             ? employee.attendance_records_count
             : null,
-        profileUrl: show.url(employee.id),
+        profileUrl: show.url(employee.id, detailOptions.value),
         editUrl: props.canManageAccounts ? edit.url(employee.id) : null,
     })),
 );
 const rows = computed(() =>
     isStaff.value ? staffRows.value : employeeRows.value,
 );
-const roles = computed(() =>
-    [...new Set(props.officeAccounts.map((account) => account.role))].sort(
-        collator.compare,
-    ),
-);
-const workplaces = computed(() => {
-    const choices = new Map<number, string>();
-    for (const account of [...staffRows.value, ...employeeRows.value]) {
-        if (account.workplaceId !== null && account.workplace) {
-            choices.set(account.workplaceId, account.workplace);
-        }
-    }
-    return [...choices].sort((a, b) => collator.compare(a[1], b[1]));
-});
-const filtered = computed(() => {
-    const search = state.search.trim().toLocaleLowerCase();
-    return rows.value
-        .filter((account) => {
-            const searchFields = [
-                account.name,
-                account.email,
-                account.role,
-                account.detail,
-                account.department,
-                account.code,
-                account.workplace,
-            ];
-            return (
-                (!search ||
-                    searchFields.some((value) =>
-                        value?.toLocaleLowerCase().includes(search),
-                    )) &&
-                (!isStaff.value ||
-                    !state.role ||
-                    account.role === state.role) &&
-                (!state.workplace ||
-                    (state.workplace === 'unassigned'
-                        ? account.workplaceId === null
-                        : String(account.workplaceId) === state.workplace)) &&
-                (!state.status ||
-                    account.active === (state.status === 'active'))
-            );
-        })
-        .sort((a, b) => {
-            switch (state.sort) {
-                case 'name-desc':
-                    return byName(b, a);
-                case 'detail':
-                    return compareField(a.detail, b.detail) || byName(a, b);
-                case 'workplace':
-                    return (
-                        compareField(a.workplace, b.workplace) || byName(a, b)
-                    );
-                default:
-                    return byName(a, b);
-            }
-        });
-});
 const hasFilters = computed(() =>
     Boolean(
         state.search.trim() ||
@@ -195,13 +139,6 @@ const hasFilters = computed(() =>
         (isStaff.value && state.role),
     ),
 );
-
-function compareField(a: string | null, b: string | null): number {
-    if (a === b) return 0;
-    if (a === null) return 1;
-    if (b === null) return -1;
-    return collator.compare(a, b);
-}
 
 function clearFilters(): void {
     Object.assign(state, { search: '', role: '', workplace: '', status: '' });
@@ -212,7 +149,7 @@ const controlClass =
 const rowClass =
     'grid gap-x-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1.5fr)] xl:items-center';
 const tabClass =
-    'dilg-tab-motion flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm sm:flex-none sm:px-4';
+    'dilg-tab-motion flex min-h-11 min-w-0 flex-1 flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-md px-1 py-1 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm sm:flex-none sm:px-4';
 </script>
 
 <template>
@@ -255,7 +192,7 @@ const tabClass =
                     Staff accounts
                     <span
                         class="rounded-md bg-muted px-1.5 text-xs tabular-nums"
-                        >{{ officeAccounts.length }}</span
+                        >{{ counts.staff }}</span
                     >
                 </TabsTrigger>
                 <TabsTrigger value="employees" :class="tabClass">
@@ -266,7 +203,7 @@ const tabClass =
                     Employees
                     <span
                         class="rounded-md bg-muted px-1.5 text-xs tabular-nums"
-                        >{{ employees.length }}</span
+                        >{{ counts.employees }}</span
                     >
                 </TabsTrigger>
             </TabsList>
@@ -289,6 +226,7 @@ const tabClass =
                                 />
                                 <input
                                     v-model="state.search"
+                                    maxlength="100"
                                     type="search"
                                     :placeholder="
                                         isStaff
@@ -321,7 +259,7 @@ const tabClass =
                             >
                                 <option value="">All workplaces</option>
                                 <option
-                                    v-for="[id, name] in workplaces"
+                                    v-for="{ id, name } in workplaces"
                                     :key="id"
                                     :value="String(id)"
                                 >
@@ -348,8 +286,8 @@ const tabClass =
                         >
                             Sort by
                             <select v-model="state.sort" :class="controlClass">
-                                <option value="name">Name (A?Z)</option>
-                                <option value="name-desc">Name (Z?A)</option>
+                                <option value="name">Name (A to Z)</option>
+                                <option value="name-desc">Name (Z to A)</option>
                                 <option value="detail">
                                     {{ isStaff ? 'Role' : 'Position' }}
                                 </option>
@@ -360,21 +298,25 @@ const tabClass =
                     <div
                         class="flex min-h-8 flex-wrap items-center justify-between gap-2"
                     >
+                        <FilterFeedback
+                            v-if="busy || error"
+                            :busy="busy"
+                            :error="error"
+                            :retryable="retryable"
+                            @retry="retry"
+                        />
                         <p
+                            v-else
                             role="status"
                             class="text-sm text-muted-foreground tabular-nums"
                         >
-                            {{
-                                hasFilters
-                                    ? `${filtered.length} of ${rows.length}`
-                                    : rows.length
-                            }}
+                            {{ pagination.total }}
                             {{
                                 isStaff
-                                    ? rows.length === 1
+                                    ? pagination.total === 1
                                         ? 'staff account'
                                         : 'staff accounts'
-                                    : rows.length === 1
+                                    : pagination.total === 1
                                       ? 'employee'
                                       : 'employees'
                             }}
@@ -390,180 +332,197 @@ const tabClass =
                     </div>
                 </div>
 
-                <div
-                    v-if="filtered.length"
-                    :class="rowClass"
-                    aria-hidden="true"
-                    class="hidden border-y bg-muted/50 px-5 py-3 text-xs font-semibold text-muted-foreground xl:grid"
-                >
-                    <span>Account</span>
-                    <span>{{ isStaff ? 'Role' : 'Position' }}</span>
-                    <span>{{ isStaff ? 'Workplace' : 'Employee code' }}</span>
-                    <span>Status</span>
-                    <span class="text-right">Actions</span>
-                </div>
-
-                <ul
-                    v-if="filtered.length"
-                    class="divide-y border-t xl:border-t-0"
-                >
-                    <li
-                        v-for="account in filtered"
-                        :key="account.id"
+                <template v-if="!busy && !error"
+                    ><div
+                        v-if="rows.length"
                         :class="rowClass"
-                        class="grid-cols-2 gap-y-4 px-4 py-4 text-sm transition-colors hover:bg-muted/25 sm:px-5 xl:gap-y-0"
+                        aria-hidden="true"
+                        class="hidden border-y bg-muted/50 px-5 py-3 text-xs font-semibold text-muted-foreground xl:grid"
                     >
-                        <div
-                            class="col-span-2 flex min-w-0 items-center gap-3 xl:col-span-1"
+                        <span>Account</span>
+                        <span>{{ isStaff ? 'Role' : 'Position' }}</span>
+                        <span>{{
+                            isStaff ? 'Workplace' : 'Employee code'
+                        }}</span>
+                        <span>Status</span>
+                        <span class="text-right">Actions</span>
+                    </div>
+
+                    <ul
+                        v-if="rows.length"
+                        class="divide-y border-t xl:border-t-0"
+                    >
+                        <li
+                            v-for="account in rows"
+                            :key="account.id"
+                            :class="rowClass"
+                            class="grid-cols-2 gap-y-4 px-4 py-4 text-sm transition-colors hover:bg-muted/25 sm:px-5 xl:gap-y-0"
                         >
-                            <Avatar
-                                class="size-10 shrink-0 rounded-lg border bg-primary/10"
+                            <div
+                                class="col-span-2 flex min-w-0 items-center gap-3 xl:col-span-1"
                             >
-                                <AvatarImage
-                                    v-if="account.avatar"
-                                    :src="account.avatar"
-                                    alt=""
-                                    class="object-cover"
-                                />
-                                <AvatarFallback
-                                    class="rounded-lg bg-primary/10 text-sm font-semibold text-primary"
-                                    aria-hidden="true"
-                                    >{{
-                                        getInitials(account.name)
-                                    }}</AvatarFallback
+                                <Avatar
+                                    class="size-10 shrink-0 rounded-lg border bg-primary/10"
                                 >
-                            </Avatar>
+                                    <AvatarImage
+                                        v-if="account.avatar"
+                                        :src="account.avatar"
+                                        alt=""
+                                        class="object-cover"
+                                    />
+                                    <AvatarFallback
+                                        class="rounded-lg bg-primary/10 text-sm font-semibold text-primary"
+                                        aria-hidden="true"
+                                        >{{
+                                            getInitials(account.name)
+                                        }}</AvatarFallback
+                                    >
+                                </Avatar>
+                                <div class="min-w-0">
+                                    <Link
+                                        :href="account.profileUrl"
+                                        @before="rememberPosition"
+                                        class="font-semibold wrap-anywhere underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                                        >{{ account.name }}</Link
+                                    >
+                                    <p
+                                        v-if="!isStaff"
+                                        class="mt-0.5 text-xs wrap-anywhere text-muted-foreground"
+                                    >
+                                        {{ account.workplace ?? 'Unassigned' }}
+                                    </p>
+                                    <p
+                                        v-if="account.email"
+                                        class="mt-0.5 text-xs break-words text-muted-foreground"
+                                    >
+                                        {{ account.email }}
+                                    </p>
+                                </div>
+                            </div>
                             <div class="min-w-0">
-                                <Link
-                                    :href="account.profileUrl"
-                                    class="font-semibold break-words underline-offset-4 hover:underline"
-                                    >{{ account.name }}</Link
+                                <span
+                                    class="mb-1 block text-xs text-muted-foreground xl:sr-only"
+                                    >{{ isStaff ? 'Role' : 'Position' }}</span
                                 >
-                                <p
-                                    v-if="!isStaff"
-                                    class="mt-0.5 text-xs wrap-anywhere text-muted-foreground"
-                                >
-                                    {{ account.workplace ?? 'Unassigned' }}
+                                <p class="font-medium break-words">
+                                    {{ account.detail ?? '?' }}
                                 </p>
                                 <p
-                                    v-if="account.email"
+                                    v-if="account.department"
                                     class="mt-0.5 text-xs break-words text-muted-foreground"
                                 >
-                                    {{ account.email }}
+                                    {{ account.department }}
                                 </p>
                             </div>
-                        </div>
-                        <div class="min-w-0">
-                            <span
-                                class="mb-1 block text-xs text-muted-foreground xl:sr-only"
-                                >{{ isStaff ? 'Role' : 'Position' }}</span
-                            >
-                            <p class="font-medium break-words">
-                                {{ account.detail ?? '?' }}
-                            </p>
-                            <p
-                                v-if="account.department"
-                                class="mt-0.5 text-xs break-words text-muted-foreground"
-                            >
-                                {{ account.department }}
-                            </p>
-                        </div>
-                        <div class="min-w-0">
-                            <span
-                                class="mb-1 block text-xs text-muted-foreground xl:sr-only"
-                                >{{
-                                    isStaff ? 'Workplace' : 'Employee code'
-                                }}</span
-                            >
-                            <p
-                                :class="{
-                                    'text-muted-foreground':
-                                        isStaff && !account.workplace,
-                                }"
-                                class="break-words"
-                            >
-                                {{
-                                    isStaff
-                                        ? (account.workplace ?? 'Unassigned')
-                                        : account.code
-                                }}
-                            </p>
-                        </div>
-                        <div class="self-center">
-                            <span class="sr-only">Status</span>
-                            <StatusBadge
-                                :tone="account.active ? 'green' : 'gray'"
-                                :label="account.active ? 'Active' : 'Inactive'"
-                            />
-                        </div>
-                        <div
-                            class="flex flex-wrap items-center justify-end gap-1.5"
-                        >
-                            <Link
-                                v-if="account.code && account.records !== null"
-                                :href="
-                                    attendance({
-                                        query: { search: account.code },
-                                    })
-                                "
-                                class="rounded-md px-2 py-2 text-xs whitespace-nowrap text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
-                            >
-                                {{ account.records }}
-                                {{
-                                    account.records === 1 ? 'record' : 'records'
-                                }}
-                            </Link>
-                            <Button
-                                v-if="account.editUrl"
-                                as-child
-                                variant="ghost"
-                                size="sm"
+                            <div class="min-w-0">
+                                <span
+                                    class="mb-1 block text-xs text-muted-foreground xl:sr-only"
+                                    >{{
+                                        isStaff ? 'Workplace' : 'Employee code'
+                                    }}</span
+                                >
+                                <p
+                                    :class="{
+                                        'text-muted-foreground':
+                                            isStaff && !account.workplace,
+                                    }"
+                                    class="break-words"
+                                >
+                                    {{
+                                        isStaff
+                                            ? (account.workplace ??
+                                              'Unassigned')
+                                            : account.code
+                                    }}
+                                </p>
+                            </div>
+                            <div class="self-center">
+                                <span class="sr-only">Status</span>
+                                <StatusBadge
+                                    :tone="account.active ? 'green' : 'gray'"
+                                    :label="
+                                        account.active ? 'Active' : 'Inactive'
+                                    "
+                                />
+                            </div>
+                            <div
+                                class="flex flex-wrap items-center justify-end gap-1.5"
                             >
                                 <Link
-                                    :href="account.editUrl"
-                                    :aria-label="'Edit ' + account.name"
-                                    ><Pencil aria-hidden="true" /> Edit</Link
+                                    v-if="
+                                        account.code && account.records !== null
+                                    "
+                                    :href="
+                                        attendance({
+                                            query: { search: account.code },
+                                        })
+                                    "
+                                    class="rounded-md px-2 py-2 text-xs whitespace-nowrap text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                                 >
-                            </Button>
-                            <Button as-child variant="outline" size="sm">
-                                <Link
-                                    :href="account.profileUrl"
-                                    :aria-label="'View ' + account.name"
-                                    ><Eye aria-hidden="true" /> View</Link
+                                    {{ account.records }}
+                                    {{
+                                        account.records === 1
+                                            ? 'record'
+                                            : 'records'
+                                    }}
+                                </Link>
+                                <Button
+                                    v-if="account.editUrl"
+                                    as-child
+                                    variant="ghost"
+                                    size="sm"
                                 >
-                            </Button>
-                        </div>
-                    </li>
-                </ul>
+                                    <Link
+                                        :href="account.editUrl"
+                                        :aria-label="'Edit ' + account.name"
+                                        ><Pencil aria-hidden="true" />
+                                        Edit</Link
+                                    >
+                                </Button>
+                                <Button as-child variant="outline" size="sm">
+                                    <Link
+                                        :href="account.profileUrl"
+                                        @before="rememberPosition"
+                                        :aria-label="'View ' + account.name"
+                                        ><Eye aria-hidden="true" /> View</Link
+                                    >
+                                </Button>
+                            </div>
+                        </li>
+                    </ul>
 
-                <div
-                    v-else
-                    class="flex flex-col items-center gap-2 border-t px-5 py-12 text-center"
-                >
-                    <Search
-                        class="size-6 text-muted-foreground"
-                        aria-hidden="true"
-                    />
-                    <h2 class="font-semibold">
-                        {{
-                            hasFilters
-                                ? 'No accounts match your filters'
-                                : isStaff
-                                  ? 'No staff accounts'
-                                  : 'No employees'
-                        }}
-                    </h2>
-                    <Button
-                        v-if="hasFilters"
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        class="mt-2"
-                        @click="clearFilters"
-                        >Clear filters</Button
+                    <div
+                        v-else
+                        class="flex flex-col items-center gap-2 border-t px-5 py-12 text-center"
                     >
-                </div>
-            </TabsContent>
+                        <Search
+                            class="size-6 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        <h2 class="font-semibold">
+                            {{
+                                hasFilters
+                                    ? 'No accounts match your filters'
+                                    : isStaff
+                                      ? 'No staff accounts'
+                                      : 'No employees'
+                            }}
+                        </h2>
+                        <Button
+                            v-if="hasFilters"
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            class="mt-2"
+                            @click="clearFilters"
+                            >Clear filters</Button
+                        >
+                    </div>
+                    <PaginationLinks
+                        v-if="pagination.total > 25"
+                        class="p-4"
+                        v-bind="pagination" /></template
+            ></TabsContent>
         </TabsRoot>
     </div>
 </template>

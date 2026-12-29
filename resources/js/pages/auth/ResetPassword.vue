@@ -12,7 +12,7 @@ import { update } from '@/routes/password';
 defineOptions({
     layout: {
         title: 'Reset password',
-        description: 'Please enter your new password below',
+        description: 'Choose a new password for your account.',
     },
 });
 
@@ -39,6 +39,8 @@ const inputEmail = ref(props.email);
                 <Label for="email">Email</Label>
                 <Input
                     id="email"
+                    aria-describedby="email-error"
+                    :aria-invalid="!!errors.email"
                     type="email"
                     name="email"
                     autocomplete="email"
@@ -46,34 +48,47 @@ const inputEmail = ref(props.email);
                     class="mt-1 block w-full"
                     readonly
                 />
-                <InputError :message="errors.email" class="mt-2" />
+                <InputError
+                    id="email-error"
+                    :message="errors.email"
+                    class="mt-2"
+                />
             </div>
 
             <div class="grid gap-2">
-                <Label for="password">Password</Label>
+                <Label for="password">New password</Label>
                 <PasswordInput
                     id="password"
+                    aria-describedby="password-error"
+                    :aria-invalid="!!errors.password"
                     name="password"
                     autocomplete="new-password"
+                    required
                     class="mt-1 block w-full"
                     autofocus
                     placeholder="Password"
                     :passwordrules="passwordRules"
                 />
-                <InputError :message="errors.password" />
+                <InputError id="password-error" :message="errors.password" />
             </div>
 
             <div class="grid gap-2">
                 <Label for="password_confirmation"> Confirm password </Label>
                 <PasswordInput
                     id="password_confirmation"
+                    aria-describedby="password_confirmation-error"
+                    :aria-invalid="!!errors.password_confirmation"
                     name="password_confirmation"
                     autocomplete="new-password"
+                    required
                     class="mt-1 block w-full"
                     placeholder="Confirm password"
                     :passwordrules="passwordRules"
                 />
-                <InputError :message="errors.password_confirmation" />
+                <InputError
+                    id="password_confirmation-error"
+                    :message="errors.password_confirmation"
+                />
             </div>
 
             <Button

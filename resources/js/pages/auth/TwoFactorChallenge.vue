@@ -19,17 +19,15 @@ const authConfigContent = computed<TwoFactorConfigContent>(() => {
     if (showRecoveryInput.value) {
         return {
             title: 'Recovery code',
-            description:
-                'Please confirm access to your account by entering one of your emergency recovery codes.',
-            buttonText: 'login using an authentication code',
+            description: 'Enter one of your unused recovery codes.',
+            buttonText: 'Use an authentication code',
         };
     }
 
     return {
         title: 'Authentication code',
-        description:
-            'Enter the authentication code provided by your authenticator application.',
-        buttonText: 'login using a recovery code',
+        description: 'Enter the six-digit code from your authenticator app.',
+        buttonText: 'Use a recovery code',
     };
 });
 
@@ -66,6 +64,11 @@ const toggleRecoveryMode = (clearErrors: () => void): void => {
                     <div class="flex w-full items-center justify-center">
                         <InputOTP
                             id="otp"
+                            aria-label="Six-digit authentication code"
+                            autocomplete="one-time-code"
+                            inputmode="numeric"
+                            :aria-invalid="!!errors?.code"
+                            aria-describedby="otp-error"
                             v-model="code"
                             :maxlength="6"
                             :disabled="processing"
@@ -80,16 +83,15 @@ const toggleRecoveryMode = (clearErrors: () => void): void => {
                             </InputOTPGroup>
                         </InputOTP>
                     </div>
-                    <InputError :message="errors.code" />
+                    <InputError id="otp-error" :message="errors?.code" />
                 </div>
-                <Button type="submit" class="w-full" :disabled="processing"
-                    >Continue</Button
-                >
+                <Button type="submit" class="w-full" :disabled="processing">{{
+                    processing ? 'Verifying...' : 'Verify code'
+                }}</Button>
                 <div class="text-center text-sm text-muted-foreground">
-                    <span>or you can </span>
                     <button
                         type="button"
-                        class="text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
+                        class="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4"
                         @click="() => toggleRecoveryMode(clearErrors)"
                     >
                         {{ authConfigContent.buttonText }}
@@ -105,23 +107,33 @@ const toggleRecoveryMode = (clearErrors: () => void): void => {
                 reset-on-error
                 #default="{ errors, processing, clearErrors }"
             >
-                <Input
+                <label class="block text-sm font-medium" for="recovery_code"
+                    >Recovery code</label
+                ><Input
+                    id="recovery_code"
+                    aria-describedby="recovery_code-error"
+                    :aria-invalid="!!errors.recovery_code"
                     name="recovery_code"
+                    autocomplete="off"
+                    autocapitalize="none"
+                    spellcheck="false"
                     type="text"
                     placeholder="Enter recovery code"
                     v-focus
                     required
                 />
-                <InputError :message="errors.recovery_code" />
-                <Button type="submit" class="w-full" :disabled="processing"
-                    >Continue</Button
-                >
+                <InputError
+                    id="recovery_code-error"
+                    :message="errors.recovery_code"
+                />
+                <Button type="submit" class="w-full" :disabled="processing">{{
+                    processing ? 'Verifying...' : 'Verify code'
+                }}</Button>
 
                 <div class="text-center text-sm text-muted-foreground">
-                    <span>or you can </span>
                     <button
                         type="button"
-                        class="text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
+                        class="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4"
                         @click="() => toggleRecoveryMode(clearErrors)"
                     >
                         {{ authConfigContent.buttonText }}

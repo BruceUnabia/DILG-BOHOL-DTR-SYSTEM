@@ -18,7 +18,7 @@ import {
     QrCode,
 } from '@lucide/vue';
 import { useNow } from '@vueuse/core';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import QrScanner from '@/components/dtr/QrScanner.vue';
 import InputError from '@/components/InputError.vue';
 import ShiftClock from '@/components/dtr/ShiftClock.vue';
@@ -39,10 +39,17 @@ import {
     formatShortDate,
     formatTime,
     getCurrentLocation,
+    type LocationResult,
     todayDate,
 } from '@/lib/dtr';
 import { login } from '@/routes';
-import { access, history, requestAccessCode, store } from '@/routes/attendance';
+import {
+    access,
+    history,
+    receipt,
+    requestAccessCode,
+    store,
+} from '@/routes/attendance';
 import { index as corrections } from '@/routes/corrections';
 import { index as outsideWork } from '@/routes/outside-work';
 import type { AttendanceSummary, AttendanceTypeValue } from '@/types/dtr';
@@ -63,7 +70,7 @@ type Props = {
     pendingRequests: { corrections: number; outsideWork: number };
     scannedCode: string | null;
     canRequestCode: boolean;
-    isOpd: boolean;
+    isProgramCoordinator: boolean;
     requiresMissingTimeOutCorrection: boolean;
     awaitingTimeOut: boolean;
     accessRequest: {
@@ -99,9 +106,11 @@ type Step =
     | 'photo'
     | 'submitting'
     | 'done'
+    | 'unconfirmed'
     | 'error';
 
 const dialogOpen = ref(false);
+const scanAttempt = ref(0);
 const qrScanner = ref<InstanceType<typeof QrScanner> | null>(null);
 let flowVersion = 0;
 let switching = false;
@@ -143,11 +152,13 @@ const manualTime = ref<PunchTime | null>(null);
 const accessHttp = useHttp<
     { code: string; scanned: boolean },
     {
+        reference: string;
         workplace: { id: number; name: string };
     }
 >({ code: '', scanned: false });
 const attendanceHttp = useHttp<
     {
+        reference: string;
         type: AttendanceTypeValue;
         attendance_time: string | null;
         latitude: number | null;
@@ -159,6 +170,7 @@ const attendanceHttp = useHttp<
     },
     { data: AttendanceSummary }
 >({
+    reference: '',
     type: 'time_in',
     attendance_time: null,
     latitude: null,
@@ -265,14 +277,13 @@ function requestErrorMessage(exception: unknown): string {
     const status = (exception as { response?: { status?: number } })?.response
         ?.status;
 
-    if (status === 401) {
+    if (status === 401 || status === 419) {
         window.location.replace(login.url());
         return 'Your session ended. Sign in again to continue.';
     }
 
     return (
         {
-            419: 'Your session expired. Refresh the page and try again.',
             429: 'Too many attempts. Wait a minute and try again.',
             403: 'You are not allowed to do this.',
         }[status ?? 0] ??
@@ -280,7 +291,141 @@ function requestErrorMessage(exception: unknown): string {
     );
 }
 
+const needsAttendanceCheck = ref(false);
+const attendanceProps = [
+    'openTimeIn',
+    'awaitingTimeOut',
+    'canRequestCode',
+    'todayAttendance',
+    'fieldOfficerAttendance',
+    'recent',
+    'serverTime',
+    'accessRequest',
+];
+
+const reference = ref('');
+const receiptHttp = useHttp<
+    Record<string, never>,
+    { data: AttendanceSummary | null }
+>({});
+const checkingAttendance = computed(() => receiptHttp.processing);
+const noReceipt = ref(false);
+const sessionExpired = ref(false);
+const slowUpload = ref(false);
+const recoveryKey = 'dtr.pending.' + page.props.auth.user?.id;
+let disposed = false;
+
+function rememberSubmission(): void {
+    try {
+        sessionStorage.setItem(
+            recoveryKey,
+            JSON.stringify({
+                reference: reference.value,
+                type: actionType.value,
+            }),
+        );
+    } catch {
+        // The live dialog can still verify the receipt when storage is disabled.
+    }
+}
+
+function clearSubmission(): void {
+    needsAttendanceCheck.value = false;
+    try {
+        sessionStorage.removeItem(recoveryKey);
+    } catch {
+        // Storage is optional.
+    }
+}
+
+function restoreSubmission(): boolean {
+    try {
+        const pending = JSON.parse(
+            sessionStorage.getItem(recoveryKey) ?? 'null',
+        );
+        if (
+            !pending ||
+            typeof pending.reference !== 'string' ||
+            !/^[a-f0-9-]{36}$/i.test(pending.reference) ||
+            !['time_in', 'time_out'].includes(pending.type)
+        )
+            return false;
+        reference.value = pending.reference;
+        actionType.value = pending.type;
+    } catch {
+        return false;
+    }
+    dialogOpen.value = true;
+    startRecovery();
+    return true;
+}
+
+function startRecovery(expired = false): void {
+    step.value = 'unconfirmed';
+    needsAttendanceCheck.value = true;
+    sessionExpired.value = expired;
+    noReceipt.value = false;
+    if (expired) {
+        flowError.value =
+            'Your session expired. Sign in again to check this entry before trying again.';
+        return;
+    }
+    void checkAttendance();
+}
+
+async function checkAttendance(): Promise<void> {
+    if (checkingAttendance.value || disposed) return;
+    noReceipt.value = false;
+    flowError.value = 'Checking whether this entry was saved...';
+    const timer = window.setTimeout(() => receiptHttp.cancel(), 12000);
+    try {
+        const response = await receiptHttp.get(receipt.url(reference.value));
+        if (disposed) return;
+        if (response?.data === null) {
+            noReceipt.value = true;
+            flowError.value =
+                'No matching entry yet. It may still be processing. Check again or review History before starting a new scan.';
+            return;
+        }
+        if (
+            !response?.data?.transaction_number ||
+            response.data.type !== actionType.value
+        ) {
+            throw new Error('Invalid receipt');
+        }
+        recorded.value = response.data;
+        clearSubmission();
+        step.value = 'done';
+        if (!dialogOpen.value) router.reload({ only: attendanceProps });
+    } catch (error) {
+        if (disposed) return;
+        const status = (error as { response?: { status?: number } })?.response
+            ?.status;
+        if (status === 401 || status === 419) {
+            startRecovery(true);
+        } else {
+            flowError.value =
+                'Could not verify this entry. Reconnect and check again. Checking will not send another punch.';
+        }
+    } finally {
+        window.clearTimeout(timer);
+    }
+}
+
+function reviewBeforeRetry(): void {
+    clearSubmission();
+    window.location.replace(history.url());
+}
+
+onBeforeUnmount(() => {
+    disposed = true;
+    receiptHttp.cancel();
+    attendanceHttp.cancel();
+    accessHttp.cancel();
+});
+
 function openFlow(type: AttendanceTypeValue): void {
+    if (needsAttendanceCheck.value) return;
     actionType.value = type;
     step.value = 'scan';
     flowError.value = null;
@@ -319,6 +464,7 @@ async function redeem(code: string, scanned = false): Promise<void> {
     step.value = 'validating';
     accessHttp.code = code.trim();
     accessHttp.scanned = scanned;
+    const deadline = window.setTimeout(() => accessHttp.cancel(), 15000);
 
     try {
         const response = await accessHttp.post(access.url());
@@ -331,9 +477,21 @@ async function redeem(code: string, scanned = false): Promise<void> {
             return;
         if (!response) {
             step.value = 'scan';
+            if (!scanned && props.accessRequest?.code === accessHttp.code) {
+                router.reload({ only: ['accessRequest', 'canRequestCode'] });
+            }
             return;
         }
 
+        if (!response.reference) {
+            step.value = 'scan';
+            accessHttp.setError(
+                'code',
+                'Could not confirm your code. Refresh this page and scan again.',
+            );
+            return;
+        }
+        reference.value = response.reference;
         workplaceName.value = response.workplace.name;
         step.value = 'confirm';
     } catch (exception) {
@@ -345,6 +503,8 @@ async function redeem(code: string, scanned = false): Promise<void> {
             return;
         step.value = 'scan';
         accessHttp.setError('code', requestErrorMessage(exception));
+    } finally {
+        window.clearTimeout(deadline);
     }
 }
 
@@ -361,16 +521,41 @@ function confirmAttendance(): void {
     step.value = 'photo';
 }
 
-async function recordAttendance(photo: File): Promise<void> {
-    step.value = 'submitting';
-    const location = await getCurrentLocation();
-    if (!location.ok && props.locationRequired) {
-        flowError.value = `${location.error}. Try again to record attendance.`;
-        step.value = 'confirm';
-        return;
-    }
+const locating = ref(false);
+const reading = ref<LocationResult | null>(null);
+let readingTime = 0;
 
+async function locateForPhoto(): Promise<void> {
+    if (locating.value) return;
+    const version = flowVersion;
+    locating.value = true;
+    reading.value = null;
+    const result = await getCurrentLocation(7_000, 4_000).catch(
+        (): LocationResult => ({
+            ok: false,
+            error: 'Could not access location',
+        }),
+    );
+    if (version !== flowVersion) return;
+    locating.value = false;
+    reading.value = result;
+    readingTime = Date.now();
+}
+
+async function recordAttendance(photo: File): Promise<void> {
+    if (step.value !== 'photo' || locating.value) return;
+    const version = flowVersion;
+    if (!reading.value || Date.now() - readingTime > 30_000) {
+        await locateForPhoto();
+    }
+    if (version !== flowVersion || !dialogOpen.value) return;
+    const location = reading.value;
+    if (!location || (!location.ok && props.locationRequired)) return;
+    step.value = 'submitting';
+
+    attendanceHttp.clearErrors();
     Object.assign(attendanceHttp, {
+        reference: reference.value,
         type: actionType.value,
         device_id: deviceId(),
         photo,
@@ -389,10 +574,18 @@ async function recordAttendance(photo: File): Promise<void> {
               }),
     });
 
+    rememberSubmission();
+    slowUpload.value = false;
+    const slowTimer = window.setTimeout(() => {
+        slowUpload.value = true;
+    }, 8000);
+    const deadline = window.setTimeout(() => attendanceHttp.cancel(), 45000);
     try {
         const response = await attendanceHttp.post(store.url());
+        if (disposed) return;
 
-        if (!response) {
+        if (!response && Object.keys(attendanceHttp.errors).length) {
+            clearSubmission();
             flowError.value =
                 Object.values(attendanceHttp.errors)[0] ??
                 'Attendance was not recorded.';
@@ -405,41 +598,56 @@ async function recordAttendance(photo: File): Promise<void> {
             return;
         }
 
+        if (!response?.data?.transaction_number) {
+            throw new Error('Unconfirmed attendance');
+        }
+        clearSubmission();
         recorded.value = response.data;
         step.value = 'done';
     } catch (exception) {
-        flowError.value = requestErrorMessage(exception);
-        step.value = 'error';
+        if (disposed) return;
+        const status = (exception as { response?: { status?: number } })
+            ?.response?.status;
+        if (status === 401 || status === 419) {
+            startRecovery(true);
+        } else if (status === 403 || status === 429) {
+            clearSubmission();
+            flowError.value = requestErrorMessage(exception);
+            step.value = 'error';
+        } else {
+            startRecovery();
+        }
     } finally {
+        window.clearTimeout(slowTimer);
+        window.clearTimeout(deadline);
         attendanceHttp.photo = null;
     }
 }
 
-async function closeFlow(): Promise<void> {
+function resetLocation(): void {
     flowVersion++;
+    locating.value = false;
+    reading.value = null;
+}
+
+onBeforeUnmount(resetLocation);
+
+async function closeFlow(): Promise<void> {
+    resetLocation();
+    if (step.value === 'validating') accessHttp.cancel();
     if (qrScanner.value) await qrScanner.value.shutdown();
     dialogOpen.value = false;
 }
 
 watch(dialogOpen, (open) => {
-    if (!open && step.value !== 'scan') {
+    if (!open && step.value !== 'scan' && step.value !== 'unconfirmed') {
         attendanceHttp.photo = null;
-        router.reload({
-            only: [
-                'openTimeIn',
-                'awaitingTimeOut',
-                'canRequestCode',
-                'todayAttendance',
-                'fieldOfficerAttendance',
-                'recent',
-                'serverTime',
-                'accessRequest',
-            ],
-        });
+        router.reload({ only: attendanceProps });
     }
 });
 
 onMounted(() => {
+    if (restoreSubmission()) return;
     if (
         props.scannedCode &&
         !needsCorrection.value &&
@@ -592,8 +800,14 @@ onMounted(() => {
                     /></Link>
                 </Button>
             </div>
+            <Button
+                v-if="needsAttendanceCheck"
+                class="min-h-12"
+                @click="dialogOpen = true"
+                >Check unconfirmed attendance</Button
+            >
             <p
-                v-if="fieldOfficerFinished"
+                v-else-if="fieldOfficerFinished"
                 role="status"
                 class="text-sm text-muted-foreground"
             >
@@ -616,7 +830,11 @@ onMounted(() => {
                 <ArrowRight aria-hidden="true" />
             </Button>
             <section
-                v-if="!fieldOfficerFinished && !needsCorrection"
+                v-if="
+                    !needsAttendanceCheck &&
+                    !fieldOfficerFinished &&
+                    !needsCorrection
+                "
                 class="grid gap-2 rounded-xl border bg-card p-3 text-sm"
                 aria-label="One-time access code"
             >
@@ -658,7 +876,7 @@ onMounted(() => {
                                 {{
                                     fieldOfficerAttendance
                                         ? 'your Cluster Head'
-                                        : isOpd
+                                        : isProgramCoordinator
                                           ? 'HR'
                                           : 'your Cluster Head or HR'
                                 }}.
@@ -707,7 +925,7 @@ onMounted(() => {
                             >{{
                                 fieldOfficerAttendance
                                     ? 'Your Cluster Head'
-                                    : isOpd
+                                    : isProgramCoordinator
                                       ? 'HR'
                                       : 'Your Cluster Head or HR'
                             }}
@@ -747,9 +965,23 @@ onMounted(() => {
                     class="h-auto min-h-11 rounded-lg px-1 text-xs whitespace-normal sm:text-sm"
                     as-child
                 >
-                    <Link :href="outsideWork()"
-                        >Official Business ·
-                        {{ pendingRequests.outsideWork }}</Link
+                    <Link
+                        class="flex-col gap-0.5 py-2"
+                        :href="
+                            outsideWork({
+                                query: {
+                                    status: pendingRequests.outsideWork
+                                        ? 'awaiting'
+                                        : undefined,
+                                },
+                            })
+                        "
+                        >Official Business
+                        <span class="text-muted-foreground">{{
+                            pendingRequests.outsideWork
+                                ? pendingRequests.outsideWork + ' in progress'
+                                : 'View history'
+                        }}</span></Link
                     >
                 </Button>
                 <Button
@@ -757,8 +989,23 @@ onMounted(() => {
                     class="h-auto min-h-11 rounded-lg px-1 text-xs whitespace-normal sm:text-sm"
                     as-child
                 >
-                    <Link :href="corrections()"
-                        >Corrections · {{ pendingRequests.corrections }}</Link
+                    <Link
+                        class="flex-col gap-0.5 py-2"
+                        :href="
+                            corrections({
+                                query: {
+                                    status: pendingRequests.corrections
+                                        ? 'awaiting'
+                                        : undefined,
+                                },
+                            })
+                        "
+                        >Corrections
+                        <span class="text-muted-foreground">{{
+                            pendingRequests.corrections
+                                ? pendingRequests.corrections + ' in progress'
+                                : 'View history'
+                        }}</span></Link
                     >
                 </Button>
             </div>
@@ -766,25 +1013,31 @@ onMounted(() => {
         <section
             class="min-w-0 lg:rounded-xl lg:border lg:bg-card lg:px-5 lg:py-2"
         >
-            <div class="flex items-center justify-between lg:border-b lg:pb-2">
-                <h2 class="text-base font-semibold">Recent activity</h2>
+            <div
+                class="flex flex-wrap items-center justify-between gap-x-2 lg:border-b lg:pb-2"
+            >
+                <h2 id="recent-activity" class="text-lg! font-semibold">
+                    Recent activity
+                </h2>
                 <Link
                     :href="history()"
                     class="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary"
-                    >History <ArrowRight class="size-4" aria-hidden="true"
+                    >View all history
+                    <ArrowRight class="size-4" aria-hidden="true"
                 /></Link>
             </div>
             <p v-if="!recent.length" class="py-5 text-sm text-muted-foreground">
                 No attendance yet.
             </p>
-            <ul v-else class="divide-y">
+            <ul v-else aria-labelledby="recent-activity">
                 <li
-                    v-for="record in recent"
+                    v-for="(record, index) in recent.slice(0, 6)"
                     :key="record.id"
-                    class="flex items-center justify-between gap-3 py-3 lg:py-4"
+                    class="flex items-center justify-between gap-3 border-t py-4 first:border-0"
+                    :class="{ 'max-lg:hidden': index >= 4 }"
                 >
                     <div class="min-w-0">
-                        <p class="text-sm font-semibold">
+                        <p class="text-base font-medium">
                             {{ record.type_label }}
                             <span
                                 v-if="record.voided_at"
@@ -793,7 +1046,7 @@ onMounted(() => {
                             >
                         </p>
                         <p
-                            class="mt-0.5 text-xs wrap-anywhere text-muted-foreground"
+                            class="mt-1 text-sm wrap-anywhere text-muted-foreground"
                         >
                             {{ formatShortDate(record.effective_at)
                             }}<span v-if="record.workplace">
@@ -803,7 +1056,7 @@ onMounted(() => {
                     </div>
                     <time
                         :datetime="record.effective_at"
-                        class="shrink-0 text-sm font-semibold tabular-nums"
+                        class="shrink-0 text-base font-semibold tabular-nums"
                         >{{ formatTime(record.effective_at) }}</time
                     >
                 </li>
@@ -854,8 +1107,27 @@ onMounted(() => {
                     v-else-if="dialogOpen && step === 'scan'"
                     class="space-y-4"
                 >
+                    <div v-if="accessHttp.errors.code" class="space-y-3">
+                        <p
+                            role="alert"
+                            class="flex gap-2 text-sm text-destructive"
+                        >
+                            <AlertTriangle class="size-4 shrink-0" />
+                            {{ accessHttp.errors.code }}
+                        </p>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            class="h-11 w-full"
+                            @click="accessHttp.clearErrors()"
+                            ><QrCode /> Scan again</Button
+                        >
+                    </div>
                     <QrScanner
+                        v-else
+                        :key="scanAttempt"
                         ref="qrScanner"
+                        @retry="scanAttempt++"
                         @decoded="(code) => redeem(code, true)"
                     />
 
@@ -878,7 +1150,9 @@ onMounted(() => {
                             <Button
                                 type="submit"
                                 class="h-11"
-                                :disabled="accessHttp.processing || !manualCode"
+                                :disabled="
+                                    accessHttp.processing || !manualCode.trim()
+                                "
                             >
                                 <QrCode /> Use
                             </Button>
@@ -910,13 +1184,6 @@ onMounted(() => {
                         "
                         ><KeyRound /> Request a code</Button
                     >
-                    <p
-                        v-if="accessHttp.errors.code"
-                        class="flex gap-2 rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
-                    >
-                        <AlertTriangle class="size-4 shrink-0" />
-                        {{ accessHttp.errors.code }}
-                    </p>
                 </div>
 
                 <form
@@ -1007,8 +1274,29 @@ onMounted(() => {
                     >
                         {{ flowError }}
                     </p>
+                    <p v-if="locating" role="status" class="text-sm">
+                        Finding your location…
+                    </p>
+                    <div
+                        v-else-if="reading && !reading.ok && locationRequired"
+                        class="space-y-2"
+                    >
+                        <p role="alert" class="text-sm text-destructive">
+                            {{ reading.error }}. If using Messenger, open the
+                            link in Chrome or Safari.
+                        </p>
+                        <Button
+                            class="h-11 w-full"
+                            variant="outline"
+                            @click="locateForPhoto"
+                        >
+                            Retry location
+                        </Button>
+                    </div>
                     <SelfieCamera
-                        :busy="attendanceHttp.processing"
+                        :locating="locating"
+                        :location-missing="locationRequired && !reading?.ok"
+                        @ready="locateForPhoto"
                         @captured="recordAttendance"
                     />
                 </div>
@@ -1020,7 +1308,11 @@ onMounted(() => {
                 >
                     <Loader2 class="size-10 animate-spin text-primary" />
                     <p role="status" class="text-sm text-muted-foreground">
-                        Recording attendance…
+                        {{
+                            slowUpload
+                                ? 'Still sending your entry. If the connection drops, we will check whether it was saved.'
+                                : 'Recording attendance...'
+                        }}
                     </p>
                 </div>
 
@@ -1050,6 +1342,56 @@ onMounted(() => {
                     <Button class="h-12 w-full" @click="closeFlow">Done</Button>
                 </div>
 
+                <div v-else-if="step === 'unconfirmed'" class="space-y-3">
+                    <p class="font-semibold">
+                        Submission could not be confirmed
+                    </p>
+                    <p role="status" class="text-sm wrap-anywhere">
+                        {{ flowError }}
+                    </p>
+                    <Button v-if="sessionExpired" as-child class="h-12 w-full"
+                        ><a :href="login.url()">Sign in again</a></Button
+                    >
+                    <template v-else>
+                        <Button
+                            class="h-12 w-full"
+                            :disabled="checkingAttendance"
+                            @click="checkAttendance"
+                        >
+                            <Loader2
+                                v-if="checkingAttendance"
+                                class="animate-spin"
+                            />
+                            {{
+                                checkingAttendance
+                                    ? 'Checking...'
+                                    : 'Check again'
+                            }}
+                        </Button>
+                        <Button
+                            v-if="noReceipt"
+                            variant="outline"
+                            class="h-12 w-full"
+                            @click="reviewBeforeRetry"
+                            >Review history before retrying</Button
+                        >
+                        <Button
+                            v-else
+                            as-child
+                            variant="outline"
+                            class="h-12 w-full"
+                            ><Link :href="history()"
+                                >View attendance history</Link
+                            ></Button
+                        >
+                    </template>
+                    <Button
+                        variant="ghost"
+                        class="h-11 w-full"
+                        @click="closeFlow"
+                        >Close</Button
+                    >
+                </div>
                 <!-- Error -->
                 <div v-else-if="step === 'error'" class="space-y-4">
                     <p

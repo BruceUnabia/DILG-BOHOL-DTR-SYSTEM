@@ -217,12 +217,18 @@ watch(
                                     <input
                                         type="text"
                                         readonly
+                                        aria-label="Manual setup key"
                                         :value="manualSetupKey"
-                                        class="h-full w-full bg-background p-3 text-foreground"
+                                        class="h-full w-full min-w-0 bg-background p-3 text-foreground"
                                     />
                                     <button
+                                        :aria-label="
+                                            copied
+                                                ? 'Setup key copied'
+                                                : 'Copy setup key'
+                                        "
                                         @click="copy(manualSetupKey || '')"
-                                        class="relative block h-auto border-l border-border px-3 hover:bg-muted"
+                                        class="relative block h-auto min-w-11 border-l border-border px-3 hover:bg-muted"
                                     >
                                         <Check
                                             v-if="copied"
@@ -255,6 +261,11 @@ watch(
                             >
                                 <InputOTP
                                     id="otp"
+                                    aria-label="Six-digit authentication code"
+                                    autocomplete="one-time-code"
+                                    inputmode="numeric"
+                                    :aria-invalid="!!errors?.code"
+                                    aria-describedby="otp-error"
                                     v-model="code"
                                     :maxlength="6"
                                     :disabled="processing"
@@ -268,7 +279,10 @@ watch(
                                         />
                                     </InputOTPGroup>
                                 </InputOTP>
-                                <InputError :message="errors?.code" />
+                                <InputError
+                                    id="otp-error"
+                                    :message="errors?.code"
+                                />
                             </div>
 
                             <div class="flex w-full items-center space-x-5">

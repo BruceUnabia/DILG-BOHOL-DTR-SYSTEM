@@ -19,8 +19,10 @@ import { formatDateTime } from '@/lib/dtr';
 import { index, review, show } from '@/routes/admin/access-codes';
 import type { Paginated } from '@/types/dtr';
 
+import { useListContext } from '@/composables/useListContext';
+const { detailOptions, rememberPosition } = useListContext();
 defineOptions({
-    layout: { breadcrumbs: [{ title: 'Access codes', href: index() }] },
+    layout: { breadcrumbs: [{ title: 'Access Codes', href: index() }] },
 });
 
 const tones = {
@@ -36,6 +38,7 @@ type Ticket = {
     id: number;
     employee: string;
     avatar: string | null;
+    employee_code: string;
     assigned_office: string | null;
     workplace: string;
     reason: string;
@@ -68,14 +71,24 @@ function choose(ticket: Ticket, decision: 'approve' | 'reject'): void {
 }
 
 function submit(): void {
-    if (!selected.value) return;
-    form.post(review.url(selected.value.id), {
-        preserveScroll: true,
-        onSuccess: () => {
-            selected.value = null;
-            expanded.value = null;
+    if (!selected.value || form.processing) return;
+    form.post(
+        review.url(selected.value.id, {
+            query: {
+                page:
+                    props.requests.current_page > 1
+                        ? props.requests.current_page
+                        : undefined,
+            },
+        }),
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                selected.value = null;
+                expanded.value = null;
+            },
         },
-    });
+    );
 }
 </script>
 
@@ -94,11 +107,11 @@ function submit(): void {
             </div>
             <nav
                 aria-label="Request status"
-                class="inline-flex rounded-lg border bg-card p-1 text-sm font-medium"
+                class="inline-flex max-w-full rounded-lg border bg-card p-1 text-sm font-medium"
             >
                 <Link
                     v-for="tab in [
-                        { title: 'Pending', history: false },
+                        { title: 'Needs my review', history: false },
                         { title: 'History', history: true },
                     ]"
                     :key="tab.title"
@@ -111,7 +124,7 @@ function submit(): void {
                         })
                     "
                     :aria-current="history === tab.history ? 'page' : undefined"
-                    class="flex min-h-9 items-center gap-2 rounded-md px-3 text-muted-foreground hover:bg-muted aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground"
+                    class="flex min-h-11 items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground"
                 >
                     {{ tab.title }}
                     <span
@@ -129,31 +142,33 @@ function submit(): void {
             >Show all workplaces</Link
         >
         <div
-            class="max-w-full overflow-x-auto rounded-xl border bg-card"
+            class="@container max-w-full overflow-x-auto rounded-xl border bg-card"
             role="region"
             aria-label="Access code requests"
             tabindex="0"
         >
-            <table class="w-full text-left text-sm max-lg:block lg:table-fixed">
+            <table
+                class="w-full text-left text-sm @max-[55rem]:block @min-[55rem]:table-fixed"
+            >
                 <caption class="sr-only">
                     Access code requests and review details
                 </caption>
                 <thead
-                    class="border-b bg-muted/60 text-xs text-muted-foreground max-lg:sr-only"
+                    class="border-b bg-muted/60 text-xs text-muted-foreground @max-[55rem]:sr-only"
                 >
                     <tr class="[&>th]:px-4 [&>th]:py-3 [&>th]:font-semibold">
                         <th scope="col">Employee</th>
-                        <th scope="col" class="w-[23%]">Requested site</th>
+                        <th scope="col" class="w-[20%]">Requested site</th>
                         <th scope="col" class="w-40">Requested</th>
-                        <th scope="col" class="w-32">Status</th>
-                        <th scope="col" class="w-24">Details</th>
+                        <th scope="col" class="w-40">Status</th>
+                        <th scope="col" class="w-28">Details</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y max-lg:block">
-                    <tr v-if="!requests.data.length" class="max-lg:block">
+                <tbody class="divide-y @max-[55rem]:block">
+                    <tr v-if="!requests.data.length" class="@max-[55rem]:block">
                         <td
                             colspan="5"
-                            class="p-8 text-center text-muted-foreground max-lg:block"
+                            class="p-8 text-center text-muted-foreground @max-[55rem]:block"
                         >
                             {{
                                 history
@@ -164,7 +179,7 @@ function submit(): void {
                     </tr>
                     <template v-for="ticket in requests.data" :key="ticket.id">
                         <tr
-                            class="wrap-anywhere max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-2 max-lg:p-4 lg:[&>*]:px-4 lg:[&>*]:py-3"
+                            class="wrap-anywhere @max-[55rem]:grid @max-[55rem]:grid-cols-[minmax(0,1fr)_auto] @max-[55rem]:items-center @max-[55rem]:gap-2 @max-[55rem]:p-4 @min-[55rem]:[&>*]:px-4 @min-[55rem]:[&>*]:py-3"
                             :class="
                                 expanded === ticket.id
                                     ? 'bg-secondary'
@@ -173,7 +188,7 @@ function submit(): void {
                         >
                             <th
                                 scope="row"
-                                class="font-medium max-lg:col-span-2"
+                                class="font-medium @max-[55rem]:col-span-2"
                             >
                                 <div class="flex items-center gap-3">
                                     <RequesterAvatar
@@ -187,30 +202,34 @@ function submit(): void {
                                 </div>
                             </th>
                             <td>
-                                <span class="lg:hidden"
+                                <span class="@min-[55rem]:hidden"
                                     >Requested site &middot; </span
                                 >{{ ticket.workplace }}
                             </td>
                             <td
-                                class="max-lg:col-start-1 max-lg:row-start-3 max-lg:text-muted-foreground"
+                                class="@max-[55rem]:col-start-1 @max-[55rem]:row-start-3 @max-[55rem]:text-muted-foreground"
                             >
                                 <time :datetime="ticket.created_at">{{
                                     formatDateTime(ticket.created_at)
                                 }}</time>
                             </td>
                             <td
-                                class="max-lg:col-start-2 max-lg:row-start-2 max-lg:justify-self-end"
+                                class="@max-[55rem]:col-start-2 @max-[55rem]:row-start-2 @max-[55rem]:justify-self-end"
                             >
                                 <StatusBadge
                                     class="capitalize"
                                     :tone="tones[ticket.status]"
-                                    :label="ticket.status"
+                                    :label="
+                                        ticket.status === 'pending'
+                                            ? 'Awaiting review'
+                                            : ticket.status
+                                    "
                                 />
                             </td>
-                            <td class="max-lg:justify-self-end">
+                            <td class="@max-[55rem]:justify-self-end">
                                 <Button
                                     variant="outline"
-                                    size="sm"
+                                    class="min-h-11"
                                     :aria-expanded="expanded === ticket.id"
                                     :aria-controls="'details-' + ticket.id"
                                     @click="
@@ -221,7 +240,11 @@ function submit(): void {
                                     "
                                 >
                                     {{
-                                        expanded === ticket.id ? 'Hide' : 'View'
+                                        expanded === ticket.id
+                                            ? 'Hide'
+                                            : history
+                                              ? 'View'
+                                              : 'Review'
                                     }}
                                     <span class="sr-only"
                                         >details for {{ ticket.employee }},
@@ -233,11 +256,11 @@ function submit(): void {
                         <tr
                             v-show="expanded === ticket.id"
                             :id="'details-' + ticket.id"
-                            class="max-lg:block"
+                            class="@max-[55rem]:block"
                         >
                             <td
                                 colspan="5"
-                                class="bg-card p-4 wrap-anywhere max-lg:block"
+                                class="bg-card p-4 wrap-anywhere @max-[55rem]:block"
                             >
                                 <dl
                                     class="grid gap-x-5 gap-y-2 sm:grid-cols-[auto_1fr]"
@@ -289,7 +312,11 @@ function submit(): void {
                                     variant="outline"
                                     class="mt-4"
                                 >
-                                    <Link :href="show(ticket.code_id)"
+                                    <Link
+                                        :href="
+                                            show(ticket.code_id, detailOptions)
+                                        "
+                                        @before="rememberPosition"
                                         >Code details <ChevronRight
                                     /></Link>
                                 </Button>
@@ -310,13 +337,14 @@ function submit(): void {
             :open="!!selected"
             @update:open="
                 (open) => {
-                    if (!open) selected = null;
+                    if (!open && !form.processing) selected = null;
                 }
             "
         >
             <DialogContent
                 v-if="selected"
-                class="max-h-[90dvh] overflow-y-auto"
+                :show-close-button="!form.processing"
+                class="max-h-[88dvh] max-w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg"
             >
                 <DialogHeader>
                     <RequesterAvatar
@@ -331,16 +359,33 @@ function submit(): void {
                         request #{{ selected.id }}?</DialogTitle
                     >
                     <DialogDescription
-                        >{{ selected.employee }} ·
-                        {{ selected.workplace }}</DialogDescription
+                        >{{ selected.employee }} ({{ selected.employee_code }})
+                        · {{ selected.workplace }}</DialogDescription
                     >
                 </DialogHeader>
-                <p class="rounded-lg bg-muted p-3 text-sm wrap-anywhere">
-                    {{ selected.reason }}
+                <section
+                    class="space-y-2 rounded-xl border bg-muted/40 p-4 text-sm"
+                >
+                    <h3 class="font-semibold">Reason</h3>
+                    <p class="wrap-anywhere whitespace-pre-wrap">
+                        {{ selected.reason }}
+                    </p>
+                    <p class="text-muted-foreground">
+                        Filed {{ formatDateTime(selected.created_at) }}
+                    </p>
+                </section>
+                <p class="text-sm">
+                    {{
+                        form.decision === 'approve'
+                            ? 'The employee can use this code once within ' +
+                              validHours +
+                              ' hours.'
+                            : 'The employee will see this decision and any note you include.'
+                    }}
                 </p>
                 <form class="grid gap-4" @submit.prevent="submit">
                     <label class="grid gap-1.5 text-sm font-medium"
-                        >Note to employee (optional)
+                        >Message visible to employee (optional)
                         <textarea
                             v-model="form.notes"
                             maxlength="255"
@@ -355,6 +400,7 @@ function submit(): void {
                         <Button
                             type="button"
                             variant="outline"
+                            :disabled="form.processing"
                             @click="selected = null"
                             >Cancel</Button
                         >

@@ -21,8 +21,13 @@ withDefaults(defineProps<Props>(), {
 
 <template>
     <SidebarProvider :default-open="sidebarOpen">
+        <a href="#main-content" class="dtr-skip-link">Skip to content</a>
         <AppSidebar />
-        <SidebarInset class="min-w-0 overflow-x-clip">
+        <SidebarInset
+            id="main-content"
+            tabindex="-1"
+            class="dtr-workspace min-w-0 overflow-x-clip"
+        >
             <AppSidebarHeader :breadcrumbs="breadcrumbs" />
             <slot />
         </SidebarInset>

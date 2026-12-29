@@ -22,6 +22,7 @@ class ReviewDecisionRequest extends FormRequest
 
         return [
             'decision' => ['required', $decisions],
+            'rejection_reason' => ['exclude_unless:decision,reject', 'required', 'string', 'max:255'],
             'notes' => ['required_if:decision,return', 'nullable', 'string', 'max:255'],
         ];
     }

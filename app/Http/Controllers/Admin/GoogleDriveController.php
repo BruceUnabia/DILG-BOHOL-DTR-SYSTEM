@@ -52,6 +52,7 @@ class GoogleDriveController extends Controller
                 'notTransferred' => $counts->total - $counts->failed - $counts->transferred,
                 'transferred' => (int) $counts->transferred,
             ],
+            'waitingCount' => (int) $counts->waiting,
             'canTransfer' => $counts->waiting > 0,
             'transferring' => $counts->uploading > 0,
             'storageIssue' => $counts->issues > 0,

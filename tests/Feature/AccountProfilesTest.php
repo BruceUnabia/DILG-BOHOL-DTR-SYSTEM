@@ -13,7 +13,7 @@ test('the staff directory and profile views respect workplace scope and HR editi
     $pd = User::factory()->create(['role' => UserRole::ProvincialDirector]);
     $hr = User::factory()->humanResources()->create();
 
-    $this->actingAs($admin)->get(route('admin.employees.index'))
+    $this->actingAs($admin)->get(route('admin.employees.index', ['tab' => 'employees']))
         ->assertInertia(fn (Assert $page) => $page->has('employees', 1)
             ->where('employees.0.id', $employee->id)
             ->where('canManageAccounts', false)->where('canViewAttendance', false));
@@ -26,7 +26,7 @@ test('the staff directory and profile views respect workplace scope and HR editi
     $this->get(route('admin.employees.staff', $hr))->assertNotFound();
     $this->get(route('admin.employees.edit', $employee))->assertForbidden();
 
-    $this->actingAs($pd)->get(route('admin.employees.index'))
+    $this->actingAs($pd)->get(route('admin.employees.index', ['tab' => 'employees']))
         ->assertInertia(fn (Assert $page) => $page->has('employees', 2)->where('canManageAccounts', false));
     $this->get(route('admin.employees.show', $otherEmployee))->assertOk();
     $this->get(route('admin.employees.staff', $hr))->assertOk();
@@ -77,4 +77,15 @@ test('profile pictures are normalized served privately replaced and removed', fu
     $this->delete(route('profile.picture.destroy'))->assertRedirect(route('profile.edit'));
     Storage::disk('local')->assertMissing($new);
     $this->get($url)->assertNotFound();
+});
+
+test('accounts search, filter and paginate within the selected directory', function () {
+    $hr = User::factory()->humanResources()->create();
+    User::factory()->count(26)->admin()->create(['name' => 'Review officer']);
+    $filters = ['tab' => 'staff', 'search' => 'Review', 'role' => 'Administrator', 'status' => 'active', 'sort' => 'detail', 'page' => 2];
+    $this->actingAs($hr)->get(route('admin.employees.index', $filters))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('pagination.total', 26)->where('pagination.from', 26)->has('officeAccounts', 1)->has('employees', 0));
+    $employee = employeeAt();
+    $this->get(route('admin.employees.index', ['tab' => 'employees', 'search' => $employee->employee_code, 'sort' => 'workplace', 'workplace' => $employee->default_workplace_id, 'status' => 'active']))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('pagination.total', 1)->where('employees.0.id', $employee->id)->has('officeAccounts', 0));
 });

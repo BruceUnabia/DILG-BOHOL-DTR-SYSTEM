@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
 import { Eye, EyeOff, LockKeyhole, RefreshCw } from '@lucide/vue';
-import { nextTick, onMounted, ref, useTemplateRef } from 'vue';
+import { nextTick, ref, useTemplateRef } from 'vue';
 import AlertError from '@/components/AlertError.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,27 +15,32 @@ import { useTwoFactorAuth } from '@/composables/useTwoFactorAuth';
 import { regenerateRecoveryCodes } from '@/routes/two-factor';
 
 const { recoveryCodesList, fetchRecoveryCodes, errors } = useTwoFactorAuth();
+const loading = ref(false);
 const isRecoveryCodesVisible = ref<boolean>(false);
 const recoveryCodeSectionRef = useTemplateRef('recoveryCodeSectionRef');
 
 const toggleRecoveryCodesVisibility = async () => {
     if (!isRecoveryCodesVisible.value && !recoveryCodesList.value.length) {
-        await fetchRecoveryCodes();
+        loading.value = true;
+        try {
+            await fetchRecoveryCodes();
+        } finally {
+            loading.value = false;
+        }
     }
 
     isRecoveryCodesVisible.value = !isRecoveryCodesVisible.value;
 
     if (isRecoveryCodesVisible.value) {
         await nextTick();
-        recoveryCodeSectionRef.value?.scrollIntoView({ behavior: 'smooth' });
+        recoveryCodeSectionRef.value?.scrollIntoView({
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)')
+                .matches
+                ? 'instant'
+                : 'smooth',
+        });
     }
 };
-
-onMounted(async () => {
-    if (!recoveryCodesList.value.length) {
-        await fetchRecoveryCodes();
-    }
-});
 </script>
 
 <template>
@@ -53,13 +58,26 @@ onMounted(async () => {
             <div
                 class="flex flex-col gap-3 select-none sm:flex-row sm:items-center sm:justify-between"
             >
-                <Button @click="toggleRecoveryCodesVisibility" class="w-fit">
+                <Button
+                    :disabled="loading"
+                    :aria-busy="loading"
+                    :aria-expanded="isRecoveryCodesVisible"
+                    aria-controls="recovery-codes"
+                    @click="toggleRecoveryCodesVisibility"
+                    class="h-auto w-full whitespace-normal sm:w-fit"
+                >
                     <component
                         :is="isRecoveryCodesVisible ? EyeOff : Eye"
                         class="size-4"
                     />
-                    {{ isRecoveryCodesVisible ? 'Hide' : 'View' }} recovery
-                    codes
+                    {{
+                        loading
+                            ? 'Loading'
+                            : isRecoveryCodesVisible
+                              ? 'Hide'
+                              : 'View'
+                    }}
+                    recovery codes
                 </Button>
 
                 <Form
@@ -71,6 +89,7 @@ onMounted(async () => {
                     #default="{ processing }"
                 >
                     <Button
+                        class="h-auto w-full whitespace-normal sm:w-auto"
                         variant="secondary"
                         type="submit"
                         :disabled="processing"
@@ -79,14 +98,7 @@ onMounted(async () => {
                     </Button>
                 </Form>
             </div>
-            <div
-                :class="[
-                    'relative overflow-hidden transition-all duration-300',
-                    isRecoveryCodesVisible
-                        ? 'h-auto opacity-100'
-                        : 'h-0 opacity-0',
-                ]"
-            >
+            <div id="recovery-codes" v-show="isRecoveryCodesVisible">
                 <div v-if="errors?.length" class="mt-6">
                     <AlertError :errors="errors" />
                 </div>

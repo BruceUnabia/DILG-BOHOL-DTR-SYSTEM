@@ -221,7 +221,7 @@ test('employee history and requests hide monitoring and internal reviews from hi
             ->missing('requests.data.0.reviewer')
             ->missing('records.data.0.distance_meters'));
     $this->get(route('outside-work.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('records.0.status', 'awaiting')->missing('records.0.review_notes'));
+        ->assertInertia(fn (Assert $page) => $page->where('records.data.0.status', 'awaiting')->missing('records.data.0.review_notes'));
 
     $officeAdmin = User::factory()->admin()->create(['workplace_id' => $employee->default_workplace_id]);
     $this->actingAs($officeAdmin)->get(route('admin.corrections.index'))
@@ -332,4 +332,19 @@ test('the code detail shows status without exposing the personal code', function
     $this->actingAs($admin)
         ->get(route('admin.access-codes.show', $expired))
         ->assertInertia(fn (Assert $page) => $page->where('accessCode.status', 'expired')->missing('qrSvg'));
+});
+
+test('map totals cover the complete selection including records without coordinates', function () {
+    $employee = employeeAt();
+    $records = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace);
+    $records->count(501)->create();
+    $records->create(['latitude' => null, 'longitude' => null, 'geofence_status' => GeofenceStatus::Unverified]);
+
+    $this->actingAs(User::factory()->humanResources()->create())
+        ->get(route('admin.map'))->assertInertia(fn (Assert $page) => $page
+        ->where('counts.total', 502)->where('counts.located', 501)->where('counts.within', 501)
+        ->where('counts.unverified', 1)->has('records.data', 500));
+    $this->get(route('admin.map', ['geofence_status' => 'unverified']))->assertInertia(fn (Assert $page) => $page
+        ->where('counts.total', 1)->where('counts.located', 0)->has('records.data', 0));
+    $this->get(route('admin.map', ['date_from' => '2026-12-12', 'date_to' => '2026-12-11']))->assertSessionHasErrors('date_to');
 });

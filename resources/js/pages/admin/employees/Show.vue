@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useListContext } from '@/composables/useListContext';
 import { Head, Link } from '@inertiajs/vue3';
 import { ArrowLeft, Pencil } from '@lucide/vue';
 import { computed } from 'vue';
@@ -26,6 +27,7 @@ const props = defineProps<{
     settingsUrl: string | null;
 }>();
 
+const { returnQuery, restorePosition } = useListContext();
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Accounts', href: index() }] },
 });
@@ -46,14 +48,16 @@ const employment = computed(() =>
     <Head :title="profile.name" />
     <div class="mx-auto w-full max-w-4xl space-y-5 p-4 md:p-6">
         <Link
+            @success="restorePosition"
             :href="
                 index({
                     query: {
                         tab: profile.employee_code ? 'employees' : 'staff',
+                        ...returnQuery,
                     },
                 })
             "
-            class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
+            class="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-muted-foreground hover:text-primary"
         >
             <ArrowLeft class="size-4" /> Back to accounts
         </Link>
@@ -61,8 +65,8 @@ const employment = computed(() =>
             <header
                 class="flex flex-wrap items-center justify-between gap-4 border-b px-5 py-4 sm:px-7"
             >
-                <div class="min-w-0 flex-1 basis-44 space-y-2">
-                    <h1 class="text-2xl font-semibold break-words sm:text-3xl">
+                <div class="min-w-0 flex-1 basis-44 space-y-2 wrap-anywhere">
+                    <h1 class="text-2xl font-semibold sm:text-3xl">
                         {{ profile.name }}
                     </h1>
                     <p class="text-sm text-muted-foreground">
@@ -126,7 +130,7 @@ const employment = computed(() =>
                                 {{ item.label }}
                             </dt>
                             <dd
-                                class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm break-words"
+                                class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm wrap-anywhere"
                             >
                                 {{ item.value || 'Not assigned' }}
                             </dd>
@@ -140,7 +144,7 @@ const employment = computed(() =>
                     <div class="grid gap-1.5">
                         <dt class="text-sm font-medium">Full name</dt>
                         <dd
-                            class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm break-words"
+                            class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm wrap-anywhere"
                         >
                             {{ profile.name }}
                         </dd>
@@ -148,7 +152,7 @@ const employment = computed(() =>
                     <div class="grid gap-1.5">
                         <dt class="text-sm font-medium">Email address</dt>
                         <dd
-                            class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm break-words"
+                            class="rounded-md border border-input bg-muted/30 px-3 py-2.5 text-sm wrap-anywhere"
                         >
                             {{ profile.email || 'Not provided' }}
                         </dd>

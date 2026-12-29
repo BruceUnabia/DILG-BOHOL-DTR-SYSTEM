@@ -85,41 +85,63 @@ function submit(): void {
             <h2 v-if="workplace" class="font-semibold">Edit workplace</h2>
             <div class="grid gap-1.5">
                 <Label for="name">Workplace name</Label>
-                <Input id="name" v-model="form.name" required />
-                <InputError :message="form.errors.name" />
+                <Input
+                    id="name"
+                    aria-describedby="name-error"
+                    :aria-invalid="!!form.errors.name"
+                    v-model="form.name"
+                    required
+                />
+                <InputError id="name-error" :message="form.errors.name" />
             </div>
             <div class="grid gap-1.5">
                 <Label for="address"
                     >Address
                     <span class="text-muted-foreground">(optional)</span></Label
                 >
-                <Input id="address" v-model="form.address" />
+                <Input
+                    id="address"
+                    aria-describedby="address-error"
+                    :aria-invalid="!!form.errors.address"
+                    v-model="form.address"
+                /><InputError
+                    id="address-error"
+                    :message="form.errors.address"
+                />
             </div>
             <div class="grid grid-cols-2 gap-2">
                 <div class="grid gap-1.5">
                     <Label for="latitude">Latitude</Label>
                     <Input
                         id="latitude"
+                        aria-describedby="latitude-error"
+                        :aria-invalid="!!form.errors.latitude"
                         v-model.number="form.latitude"
                         type="number"
                         step="0.0000001"
                         required
+                    /><InputError
+                        id="latitude-error"
+                        :message="form.errors.latitude"
                     />
                 </div>
                 <div class="grid gap-1.5">
                     <Label for="longitude">Longitude</Label>
                     <Input
                         id="longitude"
+                        aria-describedby="longitude-error"
+                        :aria-invalid="!!form.errors.longitude"
                         v-model.number="form.longitude"
                         type="number"
                         step="0.0000001"
                         required
+                    /><InputError
+                        id="longitude-error"
+                        :message="form.errors.longitude"
                     />
                 </div>
             </div>
-            <InputError
-                :message="form.errors.latitude || form.errors.longitude"
-            />
+
             <div>
                 <Button
                     type="button"
@@ -147,20 +169,28 @@ function submit(): void {
                 >
                 <Input
                     id="geofence_radius_meters"
+                    aria-describedby="geofence_radius_meters-error"
+                    :aria-invalid="!!form.errors.geofence_radius_meters"
                     v-model.number="form.geofence_radius_meters"
                     type="number"
                     min="10"
                     :max="maxRadius"
                     required
                 />
-                <InputError :message="form.errors.geofence_radius_meters" />
+                <InputError
+                    id="geofence_radius_meters-error"
+                    :message="form.errors.geofence_radius_meters"
+                />
                 <p class="text-xs text-muted-foreground">
                     The radius can be up to {{ maxRadius }} m. The GPS accuracy
                     limit is half the radius, capped at 50 m. Less precise
                     readings are recorded for review.
                 </p>
             </div>
-            <label v-if="workplace" class="flex items-center gap-2 text-sm">
+            <label
+                v-if="workplace"
+                class="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm"
+            >
                 <Checkbox
                     :model-value="!form.is_active"
                     @update:model-value="form.is_active = $event !== true"

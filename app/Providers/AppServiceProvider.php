@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Enums\UserRole;
+use App\Models\AccessCodeRequest;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
@@ -43,12 +44,26 @@ class AppServiceProvider extends ServiceProvider
             && ($user->isHumanResources() || ($user->isWorkplaceReviewer() && $user->workplace_id !== null)));
         Gate::define('view-office-records', fn (User $user): bool => $user->can('admin') && ! $user->isClusterHead());
 
-        Gate::define('view-account-picture', fn (User $viewer, User $subject): bool => $viewer->is_active && (
-            $viewer->id === $subject->id || ($viewer->hasVerifiedEmail() && $viewer->can('admin')
-                && $viewer->canAccessWorkplace($subject->role->recordsAttendance()
-                    ? $subject->employee?->default_workplace_id
-                    : $subject->workplace_id))
-        ));
+        Gate::define('view-account-picture', function (User $viewer, User $subject): bool {
+            if (! $viewer->is_active || $viewer->is($subject)) {
+                return $viewer->is_active;
+            }
+            if (! $viewer->hasVerifiedEmail() || ! $viewer->can('admin')) {
+                return false;
+            }
+            if ($viewer->isClusterHead()) {
+                return match ($subject->role) {
+                    UserRole::FieldOfficer => $viewer->canAccessWorkplace($subject->employee?->default_workplace_id),
+                    UserRole::Employee => AccessCodeRequest::query()->forReviewer($viewer)
+                        ->where('user_id', $subject->id)->where('employee_id', $subject->employee?->id)->exists(),
+                    default => false,
+                };
+            }
+
+            return $viewer->canAccessWorkplace($subject->role->recordsAttendance()
+                ? $subject->employee?->default_workplace_id
+                : $subject->workplace_id);
+        });
 
         Gate::define('employee', fn (User $user): bool => $user->is_active
             && $user->role->recordsAttendance()

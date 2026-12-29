@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useListContext } from '@/composables/useListContext';
+import { ArrowLeft } from '@lucide/vue';
 import EmployeeIdentity from '@/components/dtr/EmployeeIdentity.vue';
 import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
@@ -43,8 +45,9 @@ const props = defineProps<{
 
 const record = computed<AttendanceRecord>(() => props.record);
 
+const { returnQuery, restorePosition } = useListContext();
 defineOptions({
-    layout: { breadcrumbs: [{ title: 'Attendance', href: index() }] },
+    layout: { breadcrumbs: [{ title: 'Attendance Records', href: index() }] },
 });
 
 const mapPoints = computed(() =>
@@ -66,13 +69,21 @@ const mapPoints = computed(() =>
 <template>
     <div class="flex flex-col gap-4 p-4 md:p-6">
         <Head :title="record.transaction_number" />
-        <div class="flex flex-wrap items-start justify-between gap-3">
+        <Link
+            :href="index({ query: returnQuery })"
+            @success="restorePosition"
+            class="inline-flex min-h-11 w-fit items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary"
+            ><ArrowLeft class="size-4" />Back to attendance records</Link
+        >
+        <div
+            class="flex flex-wrap items-start justify-between gap-3 wrap-anywhere"
+        >
             <div>
                 <p class="text-sm text-muted-foreground">
                     <Link
                         v-if="record.employee"
                         :href="employeeProfile(record.employee.id)"
-                        class="text-primary underline-offset-4 hover:underline"
+                        class="text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                         ><EmployeeIdentity
                             :name="record.employee.full_name"
                             :office="record.employee.assigned_office"
@@ -99,7 +110,7 @@ const mapPoints = computed(() =>
                         Timestamps (kept separate)
                     </h2>
                     <dl
-                        class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm"
+                        class="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-sm wrap-anywhere min-[480px]:grid-cols-[auto_minmax(0,1fr)] min-[480px]:gap-y-1.5 max-[480px]:[&>dd:not(:last-child)]:mb-2"
                     >
                         <dt class="text-muted-foreground">
                             Official attendance (server)
@@ -121,7 +132,7 @@ const mapPoints = computed(() =>
                 <div>
                     <h2 class="mb-2 text-sm font-semibold">Location</h2>
                     <dl
-                        class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm"
+                        class="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-sm wrap-anywhere min-[480px]:grid-cols-[auto_minmax(0,1fr)] min-[480px]:gap-y-1.5 max-[480px]:[&>dd:not(:last-child)]:mb-2"
                     >
                         <dt class="text-muted-foreground">Workplace</dt>
                         <dd>{{ workplace.name }}</dd>
@@ -170,7 +181,7 @@ const mapPoints = computed(() =>
                 <div>
                     <h2 class="mb-2 text-sm font-semibold">Transaction</h2>
                     <dl
-                        class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm"
+                        class="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-sm wrap-anywhere min-[480px]:grid-cols-[auto_minmax(0,1fr)] min-[480px]:gap-y-1.5 max-[480px]:[&>dd:not(:last-child)]:mb-2"
                     >
                         <dt class="text-muted-foreground">Recorded via</dt>
                         <dd>
@@ -203,7 +214,7 @@ const mapPoints = computed(() =>
                             <dd>
                                 <Link
                                     :href="show(pairedRecord.id)"
-                                    class="font-mono text-primary hover:underline"
+                                    class="font-mono text-primary hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                                     >{{ pairedRecord.transaction_number }}</Link
                                 >
                                 ({{ pairedRecord.type_label }})

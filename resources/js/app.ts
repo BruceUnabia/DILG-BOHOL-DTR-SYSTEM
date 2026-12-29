@@ -1,4 +1,4 @@
-import { createInertiaApp } from '@inertiajs/vue3';
+import { createInertiaApp, router } from '@inertiajs/vue3';
 import { initializeTheme } from '@/composables/useAppearance';
 import AppLayout from '@/layouts/AppLayout.vue';
 import AuthLayout from '@/layouts/AuthLayout.vue';
@@ -31,6 +31,20 @@ void createInertiaApp({
         }
     },
     withApp: (app) => {
+        router.on('error', () => {
+            requestAnimationFrame(() => {
+                const scope =
+                    document.querySelector(
+                        '[role="dialog"][data-state="open"]',
+                    ) ?? document;
+                const firstInvalid = Array.from(
+                    scope.querySelectorAll<HTMLElement>(
+                        'form [aria-invalid="true"]:not(:disabled)',
+                    ),
+                ).find((field) => field.getClientRects().length);
+                firstInvalid?.focus();
+            });
+        });
         app.directive('focus', {
             mounted: (el: HTMLElement, shouldFocus) => {
                 if (shouldFocus.value !== false) {
@@ -40,7 +54,7 @@ void createInertiaApp({
         });
     },
     progress: {
-        color: '#4B5563',
+        color: '#57534e',
     },
 });
 

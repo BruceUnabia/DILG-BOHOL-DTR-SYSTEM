@@ -63,25 +63,22 @@ const todayQuery = computed(() => ({
 }));
 const queues = computed(() => [
     {
-        label: 'Access codes',
+        label: 'Access Codes',
         count: props.stats.pendingAccessCodes ?? 0,
         href: accessCodes(),
         icon: KeyRound,
-        tone: 'bg-blue-100 text-blue-800',
     },
     {
         label: 'Corrections',
         count: props.stats.pendingCorrections,
         href: corrections({ query: { review: 1 } }),
         icon: FilePenLine,
-        tone: 'bg-violet-100 text-violet-800',
     },
     {
         label: 'Official Business',
         count: props.stats.pendingOutsideWork,
         href: outsideWork({ query: { status: 'awaiting', review: 1 } }),
         icon: BriefcaseBusiness,
-        tone: 'bg-emerald-100 text-emerald-800',
     },
 ]);
 const pending = computed(() =>
@@ -126,75 +123,38 @@ function showRecentFlags(): void {
 </script>
 
 <template>
-    <div class="min-w-0 bg-card text-card-foreground">
+    <div class="mx-auto grid w-full max-w-7xl min-w-0 gap-4 p-4 md:p-6">
         <Head title="HR dashboard" />
         <header
-            class="relative isolate overflow-hidden bg-linear-to-r from-[#eff8fd] to-[#dbf0ff] text-[#103960] dark:from-[#17314f] dark:to-[#245470] dark:text-white"
+            class="dashboard-intro relative isolate overflow-hidden rounded-xl border bg-card p-4 sm:p-6"
         >
-            <svg
-                aria-hidden="true"
-                class="absolute right-0 bottom-0 -z-10 h-24 w-2/3 sm:h-full sm:w-[44%]"
-                viewBox="0 0 540 194"
-                preserveAspectRatio="xMaxYMax meet"
-            >
-                <circle cx="318" cy="78" r="69" fill="#ffdd861f" />
-                <circle cx="318" cy="78" r="56" fill="#ffdd8633" />
-                <circle cx="318" cy="78" r="43" fill="#ffcd68" />
-                <path
-                    fill="white"
-                    d="M70 80a5 5 0 0 1 0-10h12a16 16 0 0 1 31-2 11 11 0 0 1 18 2h6a5 5 0 0 1 0 10ZM430 52a5 5 0 0 1 0-10h12a16 16 0 0 1 31-2 11 11 0 0 1 18 2h6a5 5 0 0 1 0 10Z"
-                />
-                <path
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    d="M200 59q4-7 10-2 4-7 10-3m7-14q3-5 7-2 3-5 7-2"
-                />
-                <path fill="#a9d5cf" d="M15 194Q94 98 172 194" />
-                <path
-                    fill="#80beb0"
-                    d="M102 194Q191 42 282 194M276 194Q351 68 452 194M386 194Q469 36 555 194"
-                />
-                <path fill="#60a897" d="M62 194Q143 65 231 194" />
-                <path fill="#499589" d="M194 194Q283 -15 372 194" />
-                <path fill="#388783" d="M323 194Q421 36 510 194" />
-                <path fill="#256e73" d="M430 194Q480 66 540 84V194" />
-                <path fill="#6fb3ab" d="M0 194Q77 152 158 194" />
-                <path fill="#347e81" d="M106 194Q196 103 289 194" />
-                <path fill="#215f72" d="M241 194Q328 112 431 194" />
-                <path fill="#194e68" d="M362 194Q457 132 540 139V194" />
-            </svg>
-            <div class="mx-auto max-w-7xl px-5 pt-6 pb-24 sm:px-[5%] sm:py-9">
-                <div class="sm:w-3/5">
-                    <time
-                        :datetime="serverTime"
-                        class="flex items-center gap-2 text-sm font-medium"
-                        ><CalendarDays class="size-4" />{{
-                            formatDate(serverTime)
-                        }}</time
+            <div class="sm:max-w-[75%]">
+                <time
+                    :datetime="serverTime"
+                    class="flex items-center gap-2 text-sm font-medium text-muted-foreground"
+                    ><CalendarDays class="size-4" />{{
+                        formatDate(serverTime)
+                    }}</time
+                >
+                <h1
+                    class="mt-2 mb-1 font-semibold tracking-tight wrap-anywhere"
+                >
+                    {{ greeting }}, {{ firstName }}!
+                </h1>
+                <p v-if="pending">
+                    You have
+                    <strong
+                        >{{ pending }}
+                        {{ pending === 1 ? 'request' : 'requests' }}</strong
                     >
-                    <h1
-                        class="mt-3 mb-2 text-3xl! font-semibold tracking-tight! wrap-anywhere xl:text-[2.75rem]!"
-                    >
-                        {{ greeting }}, {{ firstName }}!
-                    </h1>
-                    <p v-if="pending">
-                        You have
-                        <strong
-                            >{{ pending }}
-                            {{ pending === 1 ? 'request' : 'requests' }}</strong
-                        >
-                        to review.
-                    </p>
-                    <p v-else>You're all caught up on requests.</p>
-                </div>
+                    to review.
+                </p>
+                <p v-else>You're all caught up on requests.</p>
             </div>
         </header>
-        <div class="mx-auto max-w-7xl px-5 pb-8 sm:px-[5%]">
-            <div
-                class="grid gap-6 py-6 lg:grid-cols-[1.35fr_1fr] lg:gap-[5%] lg:border-b lg:py-8"
-            >
-                <section>
+        <div class="grid min-w-0 gap-4">
+            <div class="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+                <section class="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
                     <div
                         class="flex flex-wrap items-center justify-between gap-2"
                     >
@@ -216,7 +176,7 @@ function showRecentFlags(): void {
                             <p class="font-semibold">clocked in now</p>
                             <Link
                                 :href="employees()"
-                                class="text-sm text-muted-foreground hover:underline"
+                                class="text-sm text-muted-foreground hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                                 >{{ stats.totalEmployees }} active
                                 {{
                                     stats.totalEmployees === 1
@@ -227,7 +187,7 @@ function showRecentFlags(): void {
                         </div>
                     </div>
                     <div
-                        class="flex justify-between gap-3 border-t pt-4 text-sm text-muted-foreground lg:justify-start lg:gap-[10%]"
+                        class="flex flex-wrap justify-between gap-3 border-t pt-4 text-sm text-muted-foreground lg:justify-start lg:gap-[8%]"
                     >
                         <Link
                             v-for="type in ['time_in', 'time_out']"
@@ -255,9 +215,7 @@ function showRecentFlags(): void {
                         </div>
                     </div>
                 </section>
-                <section
-                    class="border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-[10%]"
-                >
+                <section class="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
                     <div
                         class="mb-2 flex flex-wrap items-center justify-between gap-2"
                     >
@@ -268,7 +226,7 @@ function showRecentFlags(): void {
                             class="rounded-full px-3 py-1 text-xs font-semibold"
                             :class="
                                 pending
-                                    ? 'bg-amber-100 text-amber-900'
+                                    ? 'bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-300'
                                     : 'bg-muted'
                             "
                             >{{ pending }}
@@ -283,8 +241,7 @@ function showRecentFlags(): void {
                             class="flex items-center gap-3 py-2.5 text-sm font-medium hover:text-primary hover:underline"
                         >
                             <span
-                                class="grid size-8 place-items-center rounded-lg"
-                                :class="queue.tone"
+                                class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"
                                 ><component :is="queue.icon" class="size-4.5"
                             /></span>
                             {{ queue.label
@@ -299,7 +256,7 @@ function showRecentFlags(): void {
                 </section>
             </div>
             <div
-                class="mb-7 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-4 py-3 text-sm lg:mt-6"
+                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-sm"
                 :class="
                     flags
                         ? 'bg-amber-50 text-amber-950 dark:bg-amber-950 dark:text-amber-100'
@@ -320,7 +277,7 @@ function showRecentFlags(): void {
                             },
                         })
                     "
-                    class="hover:underline"
+                    class="hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                     >{{ stats.outsideToday }} outside geofence</Link
                 >
                 <Link
@@ -332,13 +289,13 @@ function showRecentFlags(): void {
                             },
                         })
                     "
-                    class="border-l border-current/25 pl-3 hover:underline"
+                    class="border-l border-current/25 pl-3 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                     >{{ stats.unverifiedToday }} unverified</Link
                 >
                 <button
                     v-if="flags"
                     type="button"
-                    class="flex items-center gap-1 font-semibold hover:underline sm:ml-auto"
+                    class="flex min-h-11 items-center gap-1 font-semibold hover:underline sm:ml-auto"
                     @click="showRecentFlags"
                 >
                     See recent flags <ArrowDown class="size-4" />
@@ -346,6 +303,7 @@ function showRecentFlags(): void {
             </div>
             <section
                 ref="activitySection"
+                class="min-w-0 rounded-xl border bg-card p-4 sm:p-5"
                 aria-labelledby="activity-title"
                 :style="{ minHeight: minimumHeight }"
             >
@@ -369,7 +327,7 @@ function showRecentFlags(): void {
                             v-for="filter in ['All', 'Flagged']"
                             :key="filter"
                             type="button"
-                            class="min-h-9 cursor-pointer rounded-md px-4 py-1.5 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm"
+                            class="min-h-11 cursor-pointer rounded-md px-4 py-1.5 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm"
                             :aria-pressed="
                                 flaggedOnly === (filter === 'Flagged')
                             "
@@ -401,7 +359,7 @@ function showRecentFlags(): void {
                                 <Link
                                     v-if="record.employee"
                                     :href="employeeProfile(record.employee.id)"
-                                    class="flex items-center gap-2 hover:underline"
+                                    class="flex min-h-11 items-center gap-2 hover:underline"
                                 >
                                     <span
                                         aria-hidden="true"
@@ -450,7 +408,7 @@ function showRecentFlags(): void {
                                     ></time
                                 >
                             </td>
-                            <td>
+                            <td class="max-sm:col-span-2 max-sm:mt-2">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <GeofenceBadge
                                         :status="record.geofence_status"
@@ -463,9 +421,11 @@ function showRecentFlags(): void {
                                     >
                                 </div>
                             </td>
-                            <td class="text-right">
+                            <td
+                                class="text-right max-sm:col-span-2 max-sm:text-left"
+                            >
                                 <Link
-                                    class="text-primary tabular-nums hover:underline lg:wrap-anywhere"
+                                    class="wrap-anywhere text-primary tabular-nums underline-offset-4 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center max-sm:underline"
                                     :href="showRecord(record.id)"
                                     >{{ record.transaction_number }}</Link
                                 >
@@ -486,10 +446,31 @@ function showRecentFlags(): void {
                 </p>
                 <Link
                     :href="attendance()"
-                    class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                    class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline"
                     >View all attendance <ChevronRight class="size-4"
                 /></Link>
             </section>
         </div>
     </div>
 </template>
+
+<style scoped>
+.dashboard-intro::after {
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 0 auto;
+    width: 46%;
+    content: '';
+    background: repeating-radial-gradient(
+        circle at 80% 120%,
+        transparent 0 12px,
+        var(--dilg-gold) 12px 13px
+    );
+    mask-image: linear-gradient(to left, rgb(0 0 0 / 42%), transparent);
+}
+@media (width < 40rem) {
+    .dashboard-intro::after {
+        display: none;
+    }
+}
+</style>

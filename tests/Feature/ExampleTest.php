@@ -1,7 +1,8 @@
 <?php
 
-test('returns a successful response', function () {
-    $response = $this->get(route('home'));
+use App\Models\User;
 
-    $response->assertOk();
+test('home routes guests to login and signed-in users to their dashboard', function () {
+    $this->get(route('home'))->assertRedirect(route('login'));
+    $this->actingAs(User::factory()->create())->get(route('home'))->assertRedirect(route('dashboard'));
 });

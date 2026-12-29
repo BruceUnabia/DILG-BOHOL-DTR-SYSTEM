@@ -13,7 +13,7 @@ return [
         'hrdemo' => 'hr@dilg-demo.test',
         'fodemo' => 'field-officer@dilg-demo.test',
         'chdemo' => 'cluster-head@dilg-demo.test',
-        'opddemo' => 'opd@dilg-demo.test',
+        'pcdemo' => 'pc@dilg-demo.test',
     ],
 
     /*

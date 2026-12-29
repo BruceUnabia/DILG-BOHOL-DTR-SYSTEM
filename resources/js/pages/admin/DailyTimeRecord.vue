@@ -65,7 +65,7 @@ watch(workplaceId, () => {
         employeeId.value = '';
     }
 });
-const { busy, error } = useAutoFilters(
+const { busy, error, retry, retryable } = useAutoFilters(
     index.url(),
     () => {
         if (!props.canReviewAll && !employeeId.value) return null;
@@ -233,180 +233,198 @@ function selectMonth(offset: number): void {
                     >
                 </div>
             </div>
-            <FilterFeedback :busy="busy" :error="error" />
+            <FilterFeedback
+                :busy="busy"
+                :error="error"
+                :retryable="retryable"
+                @retry="retry"
+            />
         </div>
 
-        <section
-            v-if="reports"
-            class="min-w-0 space-y-4"
-            aria-labelledby="dtr-period"
-        >
-            <div>
-                <h2
-                    id="dtr-period"
-                    class="flex items-center gap-2 text-lg font-semibold tracking-tight"
-                >
-                    <CalendarDays class="size-5 text-primary" />{{ period }}
-                </h2>
-                <p class="mt-1 text-sm text-muted-foreground">
-                    {{ reports.total }}
-                    {{ reports.total === 1 ? 'employee' : 'employees' }} ·
-                    {{
-                        workplaces.find(
-                            (item) => item.id === filters.workplace_id,
-                        )?.name ??
-                        (canReviewAll ? 'All workplaces' : 'Assigned workplace')
-                    }}
-                </p>
-            </div>
-            <div
-                v-if="!reports.total"
-                class="rounded-xl border bg-card px-4 py-12 text-center"
+        <template v-if="!busy && !error"
+            ><section
+                v-if="reports"
+                class="min-w-0 space-y-4"
+                aria-labelledby="dtr-period"
             >
-                <Users class="mx-auto mb-3 size-7 text-muted-foreground" />
-                <p class="font-semibold">No employees match these filters</p>
-                <Link
-                    :href="index()"
-                    class="mt-2 inline-block text-sm text-primary underline"
-                    >Clear filters</Link
-                >
-            </div>
-            <div
-                v-else
-                class="divide-y overflow-hidden rounded-xl border bg-card"
-            >
-                <div
-                    class="hidden grid-cols-[minmax(0,1fr)_9rem_10rem_1.25rem] gap-4 bg-muted/60 px-5 py-3 text-xs font-semibold text-muted-foreground lg:grid"
-                >
-                    <span>Employee</span><span>Days with punches</span
-                    ><span>Official Business</span>
-                </div>
-                <details
-                    v-for="report in results"
-                    :key="report.id"
-                    :open="!!filters.employee_id"
-                    class="group"
-                >
-                    <summary
-                        class="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-4 text-sm group-open:bg-secondary/60 hover:bg-muted/60 focus-visible:-outline-offset-2 lg:grid-cols-[minmax(0,1fr)_9rem_10rem_1.25rem] lg:gap-4 lg:px-5 [&::-webkit-details-marker]:hidden"
+                <div>
+                    <h2
+                        id="dtr-period"
+                        class="flex items-center gap-2 text-lg font-semibold tracking-tight"
                     >
-                        <span class="flex min-w-0 items-center gap-3">
-                            <span
-                                class="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
-                                aria-hidden="true"
-                                >{{ getInitials(report.name) }}</span
-                            >
-                            <span class="min-w-0 wrap-anywhere">
-                                <strong class="font-semibold">{{
-                                    report.name
-                                }}</strong>
+                        <CalendarDays class="size-5 text-primary" />{{ period }}
+                    </h2>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                        {{ reports.total }}
+                        {{ reports.total === 1 ? 'employee' : 'employees' }} ·
+                        {{
+                            workplaces.find(
+                                (item) => item.id === filters.workplace_id,
+                            )?.name ??
+                            (canReviewAll
+                                ? 'All workplaces'
+                                : 'Assigned workplace')
+                        }}
+                    </p>
+                </div>
+                <div
+                    v-if="!reports.total"
+                    class="rounded-xl border bg-card px-4 py-12 text-center"
+                >
+                    <Users class="mx-auto mb-3 size-7 text-muted-foreground" />
+                    <p class="font-semibold">
+                        No employees match these filters
+                    </p>
+                    <Link
+                        :href="index()"
+                        class="mt-2 inline-block text-sm text-primary underline"
+                        >Clear filters</Link
+                    >
+                </div>
+                <div
+                    v-else
+                    class="divide-y overflow-hidden rounded-xl border bg-card"
+                >
+                    <div
+                        class="hidden grid-cols-[minmax(0,1fr)_9rem_10rem_1.25rem] gap-4 bg-muted/60 px-5 py-3 text-xs font-semibold text-muted-foreground lg:grid"
+                    >
+                        <span>Employee</span
+                        ><span>Days with attendance entries</span
+                        ><span>Official Business</span>
+                    </div>
+                    <details
+                        v-for="report in results"
+                        :key="report.id"
+                        :open="!!filters.employee_id"
+                        class="group"
+                    >
+                        <summary
+                            class="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-4 text-sm group-open:bg-secondary/60 hover:bg-muted/60 focus-visible:-outline-offset-2 lg:grid-cols-[minmax(0,1fr)_9rem_10rem_1.25rem] lg:gap-4 lg:px-5 [&::-webkit-details-marker]:hidden"
+                        >
+                            <span class="flex min-w-0 items-center gap-3">
                                 <span
-                                    class="mt-0.5 block text-xs text-muted-foreground"
-                                    >{{ report.code
-                                    }}<template v-if="report.workplace">
-                                        · {{ report.workplace }}</template
+                                    class="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                                    aria-hidden="true"
+                                    >{{ getInitials(report.name) }}</span
+                                >
+                                <span class="min-w-0 wrap-anywhere">
+                                    <strong class="font-semibold">{{
+                                        report.name
+                                    }}</strong>
+                                    <span
+                                        class="mt-0.5 block text-xs text-muted-foreground"
+                                        >{{ report.code
+                                        }}<template v-if="report.workplace">
+                                            · {{ report.workplace }}</template
+                                        ></span
+                                    >
+                                </span>
+                            </span>
+                            <span
+                                class="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums lg:contents lg:text-sm"
+                            >
+                                <span
+                                    :class="
+                                        report.attendance
+                                            ? 'font-semibold'
+                                            : 'text-muted-foreground'
+                                    "
+                                    >{{ report.attendance }}
+                                    {{ report.attendance === 1 ? 'day' : 'days'
+                                    }}<span class="lg:sr-only">
+                                        with attendance entries</span
+                                    ></span
+                                >
+                                <span
+                                    :class="
+                                        report.business
+                                            ? 'font-semibold text-primary'
+                                            : 'text-muted-foreground'
+                                    "
+                                    >{{ report.business }}
+                                    {{ report.business === 1 ? 'day' : 'days'
+                                    }}<span class="lg:sr-only">
+                                        on Official Business</span
                                     ></span
                                 >
                             </span>
-                        </span>
-                        <span
-                            class="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums lg:contents lg:text-sm"
-                        >
-                            <span
-                                :class="
-                                    report.attendance
-                                        ? 'font-semibold'
-                                        : 'text-muted-foreground'
-                                "
-                                >{{ report.attendance }}
-                                {{ report.attendance === 1 ? 'day' : 'days'
-                                }}<span class="lg:sr-only">
-                                    with punches</span
-                                ></span
-                            >
-                            <span
-                                :class="
-                                    report.business
-                                        ? 'font-semibold text-primary'
-                                        : 'text-muted-foreground'
-                                "
-                                >{{ report.business }}
-                                {{ report.business === 1 ? 'day' : 'days'
-                                }}<span class="lg:sr-only">
-                                    on Official Business</span
-                                ></span
-                            >
-                        </span>
-                        <ChevronDown
-                            class="col-start-2 row-start-1 size-5 text-muted-foreground group-open:rotate-180 motion-safe:transition-transform lg:col-auto lg:row-auto"
-                        />
-                    </summary>
-                    <div
-                        class="dilg-tab-panel-enter min-w-0 space-y-4 p-3 sm:p-5"
-                    >
-                        <div
-                            v-if="
-                                report.canDownload &&
-                                !changed &&
-                                !busy &&
-                                !error
-                            "
-                            class="flex flex-wrap items-center justify-between gap-3"
-                        >
-                            <span class="text-sm font-medium">{{
-                                period
-                            }}</span>
-                            <DailyTimeRecordActions
-                                :name="report.name"
-                                :download-url="
-                                    recordUrl(
-                                        report.id,
-                                        canDownloadWorkbook ? 'xlsx' : 'csv',
-                                    )
-                                "
-                                :print-url="recordUrl(report.id, 'print')"
+                            <ChevronDown
+                                class="col-start-2 row-start-1 size-5 text-muted-foreground group-open:rotate-180 motion-safe:transition-transform lg:col-auto lg:row-auto"
                             />
-                        </div>
-                        <DailyTimeRecordTable
-                            :employee-name="report.name"
-                            :rows="report.rows"
-                            :show-full-date="
-                                filters.date_from.slice(0, 7) !==
-                                filters.date_to.slice(0, 7)
-                            "
-                        />
-                        <footer
-                            class="grid gap-3 text-xs leading-relaxed text-muted-foreground sm:grid-cols-2 sm:gap-8"
+                        </summary>
+                        <div
+                            class="dilg-tab-panel-enter min-w-0 space-y-4 p-3 sm:p-5"
                         >
-                            <div>
-                                {{ certification }}
-                                <p class="mt-2 font-semibold text-foreground">
-                                    {{ report.name }}
-                                </p>
+                            <div
+                                v-if="
+                                    report.canDownload &&
+                                    !changed &&
+                                    !busy &&
+                                    !error
+                                "
+                                class="flex flex-wrap items-center justify-between gap-3"
+                            >
+                                <span class="text-sm font-medium">{{
+                                    period
+                                }}</span>
+                                <DailyTimeRecordActions
+                                    :name="report.name"
+                                    :download-url="
+                                        recordUrl(
+                                            report.id,
+                                            canDownloadWorkbook
+                                                ? 'xlsx'
+                                                : 'csv',
+                                        )
+                                    "
+                                    :print-url="recordUrl(report.id, 'print')"
+                                />
                             </div>
-                            <div>
-                                Verified as to the prescribed office hours
-                                <p class="mt-2 font-semibold text-foreground">
-                                    In Charge
-                                </p>
-                            </div>
-                        </footer>
-                    </div>
-                </details>
-            </div>
-            <PaginationLinks
-                v-if="reports.last_page > 1"
-                :links="reports.links"
-                :from="reports.from"
-                :to="reports.to"
-                :total="reports.total"
-            />
-        </section>
-        <p
-            v-else
-            class="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground"
-        >
-            Choose an employee to review their time record.
-        </p>
+                            <DailyTimeRecordTable
+                                :employee-name="report.name"
+                                :rows="report.rows"
+                                :show-full-date="
+                                    filters.date_from.slice(0, 7) !==
+                                    filters.date_to.slice(0, 7)
+                                "
+                            />
+                            <footer
+                                class="grid gap-3 text-xs leading-relaxed wrap-anywhere text-muted-foreground sm:grid-cols-2 sm:gap-8"
+                            >
+                                <div>
+                                    {{ certification }}
+                                    <p
+                                        class="mt-2 font-semibold text-foreground"
+                                    >
+                                        {{ report.name }}
+                                    </p>
+                                </div>
+                                <div>
+                                    Verified as to the prescribed office hours
+                                    <p
+                                        class="mt-2 font-semibold text-foreground"
+                                    >
+                                        In Charge
+                                    </p>
+                                </div>
+                            </footer>
+                        </div>
+                    </details>
+                </div>
+                <PaginationLinks
+                    v-if="reports.last_page > 1"
+                    :links="reports.links"
+                    :from="reports.from"
+                    :to="reports.to"
+                    :total="reports.total"
+                />
+            </section>
+            <p
+                v-else
+                class="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground"
+            >
+                Choose an employee to review their time record.
+            </p>
+        </template>
     </div>
 </template>

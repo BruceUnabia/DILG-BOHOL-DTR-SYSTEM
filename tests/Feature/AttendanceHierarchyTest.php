@@ -60,6 +60,33 @@ test('a Field Officer can choose both punch times while the actual GPS reading a
         ->assertCreated()->assertJsonPath('data.effective_at', now()->toIso8601String());
 });
 
+test('a Field Officer can retry a future time-in when the time arrives and time out at noon', function () {
+    $this->travelTo(now()->setTime(11, 58));
+    $employee = employeeAt();
+    $employee->user->update(['role' => UserRole::FieldOfficer]);
+    $location = insideLocation($employee->defaultWorkplace);
+    $code = scanWorkplaceCode($this, $employee);
+
+    $this->postJson(route('attendance.store'), [
+        'photo' => fakeSelfie(320, 320), 'type' => 'time_in', 'attendance_time' => '11:59', ...$location,
+    ])->assertUnprocessable()->assertJsonValidationErrors(['attendance_time' => 'Choose the current time or an earlier time today.']);
+    expect($code->fresh()->use_count)->toBe(0);
+    expect(AttendanceRecord::count())->toBe(0);
+
+    $this->travelTo(now()->setTime(11, 59));
+    $this->postJson(route('attendance.store'), [
+        'photo' => fakeSelfie(320, 320), 'type' => 'time_in', 'attendance_time' => '11:59', ...$location,
+    ])->assertCreated();
+    expect($code->fresh()->use_count)->toBe(1);
+
+    $this->travelTo(now()->setTime(12, 0));
+    scanWorkplaceCode($this, $employee);
+    $this->postJson(route('attendance.store'), [
+        'photo' => fakeSelfie(320, 320), 'type' => 'time_out', 'attendance_time' => '12:00', ...$location,
+    ])->assertCreated();
+    expect($employee->openTimeIn())->toBeNull();
+});
+
 test('a Field Officer who leaves during lunch gets credit up to noon and retains the actual time-out', function () {
     $this->travelTo(now()->setTime(12, 40));
     $employee = employeeAt();
@@ -95,12 +122,12 @@ test('both roles use live server time by default and the phone camera QR link su
         ->assertCreated()->assertJsonPath('data.effective_at', now()->toIso8601String());
     $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('scannedCode', null)
         ->where('openTimeIn.type', 'time_in'));
-})->with([UserRole::FieldOfficer, UserRole::Opd]);
+})->with([UserRole::FieldOfficer, UserRole::ProgramCoordinator]);
 
-test('OPD cannot provide a time override or record a punch without a location', function () {
+test('Program Coordinator cannot provide a time override or record a punch without a location', function () {
     $this->travelTo(now()->setTime(8, 10));
     $employee = employeeAt();
-    $employee->user->update(['role' => UserRole::Opd]);
+    $employee->user->update(['role' => UserRole::ProgramCoordinator]);
     $location = insideLocation($employee->defaultWorkplace);
     scanWorkplaceCode($this, $employee);
 
@@ -131,8 +158,8 @@ test('OPD cannot provide a time override or record a punch without a location', 
 test('only HR can download a Field Officer DTR, including in consolidated reports', function () {
     $officer = employeeAt();
     $officer->user->update(['role' => UserRole::FieldOfficer]);
-    $opd = employeeAt($officer->defaultWorkplace);
-    $opd->user->update(['role' => UserRole::Opd]);
+    $coordinator = employeeAt($officer->defaultWorkplace);
+    $coordinator->user->update(['role' => UserRole::ProgramCoordinator]);
     $filters = ['employee_id' => $officer->id];
     $clusterHead = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $officer->default_workplace_id]);
     $officeAdmin = User::factory()->admin()->create(['workplace_id' => $officer->default_workplace_id]);
@@ -151,18 +178,18 @@ test('only HR can download a Field Officer DTR, including in consolidated report
     $this->get(route('admin.daily-time-record.index', $filters))
         ->assertInertia(fn (Assert $page) => $page->where('reports.data.0.canDownload', false));
     $this->get(route('admin.daily-time-record.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('reports.data', function ($reports) use ($officer, $opd): bool {
+        ->assertInertia(fn (Assert $page) => $page->where('reports.data', function ($reports) use ($officer, $coordinator): bool {
             $permissions = collect($reports)->pluck('canDownload', 'id');
 
-            return $permissions[$opd->id] && ! $permissions[$officer->id];
+            return $permissions[$coordinator->id] && ! $permissions[$officer->id];
         }));
     $consolidated = $this->get(route('admin.daily-time-record.download'))->assertOk();
-    expect($consolidated->streamedContent())->toContain($opd->employee_code)->not->toContain($officer->employee_code);
+    expect($consolidated->streamedContent())->toContain($coordinator->employee_code)->not->toContain($officer->employee_code);
 
     $this->actingAs($hr)->get(route('admin.daily-time-record.download', $filters))->assertOk();
     $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'xlsx']))->assertOk();
     $this->get(route('admin.daily-time-record.download', $filters + ['format' => 'print']))->assertOk();
-    $this->actingAs($opd->user)->get(route('attendance.daily-time-record'))
+    $this->actingAs($coordinator->user)->get(route('attendance.daily-time-record'))
         ->assertInertia(fn (Assert $page) => $page->where('canDownload', false));
     $this->get(route('attendance.download-daily-time-record'))->assertForbidden();
     $this->get(route('attendance.download-daily-time-record', ['format' => 'print']))->assertForbidden();
@@ -185,19 +212,19 @@ test('prior missing time-outs require filing before time-in and allow both punch
     $this->post(route('corrections.store'), $payload)->assertRedirectToRoute('dashboard');
     $this->post(route('corrections.store'), $payload)->assertSessionHasErrors('attendance_record_id');
     $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
-        ->where('requiresMissingTimeOutCorrection', true)->where('awaitingTimeOut', true)->where('isOpd', $role === UserRole::Opd));
+        ->where('requiresMissingTimeOutCorrection', true)->where('awaitingTimeOut', true)->where('isProgramCoordinator', $role === UserRole::ProgramCoordinator));
     $punch()->assertCreated();
     expect($employee->openTimeIn()->effective_at->isToday())->toBeTrue();
     $this->travelTo(today()->setTime(17, 0));
     scanWorkplaceCode($this, $employee);
     $this->postJson(route('attendance.store'), ['type' => 'time_out', 'photo' => fakeSelfie(320, 320), ...insideLocation($employee->defaultWorkplace)])->assertCreated();
     expect($punches())->toBe(['', '', '', '']);
-    $reviewer = $role === UserRole::Opd ? User::factory()->humanResources()->create()
+    $reviewer = $role === UserRole::ProgramCoordinator ? User::factory()->humanResources()->create()
         : User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $employee->default_workplace_id]);
     $this->actingAs($reviewer)->post(route('admin.corrections.review', $employee->correctionRequests()->sole()), ['decision' => 'approve'])->assertSessionHasNoErrors();
-    expect($punches())->toBe($role === UserRole::Opd ? ['8:00 AM', '', '', '5:00 PM'] : ['8:00 AM', '12:00 PM', '1:00 PM', '5:00 PM'])
+    expect($punches())->toBe($role === UserRole::ProgramCoordinator ? ['8:00 AM', '', '', '5:00 PM'] : ['8:00 AM', '12:00 PM', '1:00 PM', '5:00 PM'])
         ->and($employee->openTimeIn())->toBeNull();
-})->with([UserRole::Opd, UserRole::FieldOfficer]);
+})->with([UserRole::ProgramCoordinator, UserRole::FieldOfficer]);
 
 test('a newer pending correction does not hide an earlier missed time-out', function (UserRole $role) {
     $this->travelTo(today()->setTime(9, 0));
@@ -219,7 +246,7 @@ test('a newer pending correction does not hide an earlier missed time-out', func
     $punch()->assertJsonValidationErrors('type');
     $file($older);
     $punch()->assertCreated();
-})->with([UserRole::Opd, UserRole::FieldOfficer]);
+})->with([UserRole::ProgramCoordinator, UserRole::FieldOfficer]);
 
 test('a completed Field Officer day blocks both new access requests and pending approvals', function () {
     $employee = employeeAt();

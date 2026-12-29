@@ -27,11 +27,14 @@ defineExpose({
             v-focus="props.autofocus"
             ref="inputRef"
             :type="showPassword ? 'text' : 'password'"
-            :class="cn('pr-10', props.class)"
+            :class="cn('pr-12', props.class)"
             v-bind="$attrs"
         />
         <button
             type="button"
+            :aria-controls="
+                typeof $attrs.id === 'string' ? $attrs.id : undefined
+            "
             @click="showPassword = !showPassword"
             :class="
                 cn(

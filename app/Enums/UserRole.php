@@ -10,16 +10,16 @@ enum UserRole: string
     case Employee = 'employee';
     case FieldOfficer = 'field_officer';
     case ClusterHead = 'cluster_head';
-    case Opd = 'opd';
+    case ProgramCoordinator = 'pc';
 
     public function recordsAttendance(): bool
     {
-        return in_array($this, [self::Employee, self::FieldOfficer, self::Opd], true);
+        return in_array($this, [self::Employee, self::FieldOfficer, self::ProgramCoordinator], true);
     }
 
     public function requiresMissingTimeOutCorrection(): bool
     {
-        return in_array($this, [self::FieldOfficer, self::Opd], true);
+        return in_array($this, [self::FieldOfficer, self::ProgramCoordinator], true);
     }
 
     /** @return list<RequestStatus> */
@@ -27,7 +27,7 @@ enum UserRole: string
     {
         return match ([$this, $reviewer]) {
             [self::FieldOfficer, self::ClusterHead] => [RequestStatus::Pending, RequestStatus::Endorsed, RequestStatus::Returned],
-            [self::Opd, self::HumanResources] => [RequestStatus::Pending],
+            [self::ProgramCoordinator, self::HumanResources] => [RequestStatus::Pending],
             [self::Employee, self::Admin] => [RequestStatus::Pending, RequestStatus::Returned],
             [self::Employee, self::HumanResources] => [RequestStatus::Endorsed],
             default => [],
@@ -43,7 +43,7 @@ enum UserRole: string
             self::Employee => 'Employee',
             self::FieldOfficer => 'Field Officer',
             self::ClusterHead => 'Cluster Head',
-            self::Opd => 'OPD',
+            self::ProgramCoordinator => 'PC (Program Coordinator)',
         };
     }
 }

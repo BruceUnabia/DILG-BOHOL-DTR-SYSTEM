@@ -93,3 +93,32 @@ test('a report waits for both dates in order and accepts exactly 31 days', async
         expect.anything(),
     );
 });
+
+test('failed filters retry the current selection and ignore late callbacks', async () => {
+    const form = reactive({ status: '', sort: 'name' });
+    const { busy, error, retryable, retry } = useAutoFilters(
+        '/records',
+        () => ({ ...form }),
+    );
+    form.status = 'approved';
+    await nextTick();
+    const first = get.mock.calls[0][2];
+    first.onNetworkError();
+    first.onFinish();
+    expect(error.value).toBeTruthy();
+    expect(retryable.value).toBe(true);
+    retry();
+    await nextTick();
+    expect(get).toHaveBeenLastCalledWith(
+        '/records',
+        { status: 'approved', sort: 'name' },
+        expect.anything(),
+    );
+    first.onHttpException();
+    first.onFinish();
+    expect(busy.value).toBe(true);
+    expect(error.value).toBe('');
+    get.mock.calls[1][2].onFinish();
+    expect(busy.value).toBe(false);
+    expect(retryable.value).toBe(false);
+});

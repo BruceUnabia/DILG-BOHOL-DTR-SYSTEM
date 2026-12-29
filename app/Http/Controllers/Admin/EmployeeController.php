@@ -10,6 +10,7 @@ use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\Workplace;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,42 +26,102 @@ class EmployeeController extends Controller
     {
         $viewer = $request->user();
 
+        $filters = $request->validate([
+            'tab' => ['nullable', 'in:staff,employees'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'role' => ['nullable', 'string', 'max:60'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'workplace' => ['nullable', 'regex:/^(unassigned|[0-9]+)$/'],
+            'sort' => ['nullable', 'in:name,name-desc,detail,workplace'],
+        ]);
+        $staff = User::query()->whereNotIn('role', [UserRole::Employee, UserRole::FieldOfficer, UserRole::ProgramCoordinator])
+            ->when($viewer->isOfficeAdmin(), fn (Builder $query) => $query->where('workplace_id', $viewer->workplace_id));
+        $employees = Employee::query()
+            ->when($viewer->isOfficeAdmin(), fn (Builder $query) => $query->where('default_workplace_id', $viewer->workplace_id));
+        $counts = ['staff' => $staff->count(), 'employees' => $employees->count()];
+        $roles = (clone $staff)->distinct()->pluck('role')->mapWithKeys(fn (UserRole $role): array => [$role->value => $role->label()])->sort();
+        $filters['tab'] ??= $counts['staff'] ? 'staff' : 'employees';
+        $isStaff = $filters['tab'] === 'staff';
+        $name = $isStaff ? 'users.name' : 'employees.full_name';
+        $site = $isStaff ? 'users.workplace_id' : 'employees.default_workplace_id';
+        $query = $isStaff ? $staff->select('users.*')->with('workplace:id,name')
+            : $employees->select('employees.*')->leftJoin('users', 'users.id', '=', 'employees.user_id')
+                ->with(['user:id,email,role,is_active,profile_picture_path', 'defaultWorkplace:id,name'])
+                ->when($viewer->can('monitor-attendance'), fn (Builder $query) => $query->withCount('attendanceRecords'));
+        $query->leftJoin('workplaces', 'workplaces.id', '=', $site);
+        $search = $filters['search'] ?? '';
+        if ($search !== '') {
+            $matchingRoles = collect(UserRole::cases())->filter(fn (UserRole $role): bool => Str::contains($role->label(), $search, true))->values()->all();
+            $fields = [$name, 'users.email', 'workplaces.name'];
+            if (! $isStaff) {
+                array_push($fields, 'employees.employee_code', 'employees.position', 'employees.department');
+            }
+            $query->where(function (Builder $match) use ($fields, $matchingRoles, $search): void {
+                foreach ($fields as $field) {
+                    $match->orWhereLike($field, "%{$search}%");
+                }
+                $match->orWhereIn('users.role', $matchingRoles);
+            });
+        }
+        if ($isStaff && isset($filters['role'])) {
+            $query->where('users.role', $roles->search($filters['role'], true) ?: 'unknown');
+        }
+        if ($office = $filters['workplace'] ?? null) {
+            $query->where($site, $office === 'unassigned' ? null : $office);
+        }
+        if (isset($filters['status'])) {
+            $active = $filters['status'] === 'active';
+            if ($isStaff) {
+                $query->where('users.is_active', $active);
+            } else {
+                $query->whereRaw('(employees.is_active AND COALESCE(users.is_active, 1)) = ?', [(int) $active]);
+            }
+        }
+        $sort = $filters['sort'] ?? 'name';
+        if ($sort === 'workplace') {
+            $query->orderByRaw('workplaces.name IS NULL')->orderBy('workplaces.name');
+        } elseif ($sort === 'detail') {
+            $order = collect(UserRole::cases())->sortBy(fn (UserRole $role): string => $role->label())->values();
+            $query->orderByRaw('CASE users.role '.$order->map(fn (UserRole $role, int $i): string => "WHEN ? THEN {$i}")->implode(' ').' END', $order->pluck('value')->all());
+            if (! $isStaff) {
+                $query->orderBy('employees.position');
+            }
+        }
+        $page = $query->orderBy($name, $sort === 'name-desc' ? 'desc' : 'asc')->orderBy($isStaff ? 'users.id' : 'employees.id')->paginate(25)->withQueryString();
+        $items = $page->getCollection();
+
         return Inertia::render('admin/employees/Index', [
-            'officeAccounts' => User::query()->whereNotIn('role', [UserRole::Employee, UserRole::FieldOfficer, UserRole::Opd])
-                ->when($viewer->isOfficeAdmin(), fn ($query) => $query->where('workplace_id', $viewer->workplace_id))
-                ->with('workplace:id,name')->orderBy('name')->get()
-                ->map(fn (User $user) => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'role' => $user->role->label(),
-                    'is_active' => $user->is_active,
-                    'avatar' => $user->avatarUrl(),
-                    'workplace_id' => $user->workplace_id,
-                    'workplace' => $user->workplace?->name,
-                ]),
+            'filters' => $filters,
+            'counts' => $counts,
+            'roles' => $roles->values(),
+            'workplaces' => Workplace::query()->when($viewer->isOfficeAdmin(), fn (Builder $query) => $query->whereKey($viewer->workplace_id))->orderBy('name')->get(['id', 'name']),
+            'pagination' => ['links' => $page->linkCollection(), 'from' => $page->firstItem(), 'to' => $page->lastItem(), 'total' => $page->total()],
+            'officeAccounts' => $isStaff ? $items->map(fn (User $user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role->label(),
+                'is_active' => $user->is_active,
+                'avatar' => $user->avatarUrl(),
+                'workplace_id' => $user->workplace_id,
+                'workplace' => $user->workplace?->name,
+            ]) : [],
             'canManageAccounts' => $viewer->isHumanResources(),
             'canViewAttendance' => $viewer->can('monitor-attendance'),
-            'employees' => Employee::query()
-                ->when($viewer->isOfficeAdmin(), fn ($query) => $query->where('default_workplace_id', $viewer->workplace_id))
-                ->with(['user:id,email,role,is_active,profile_picture_path', 'defaultWorkplace:id,name'])
-                ->when($viewer->can('monitor-attendance'), fn ($query) => $query->withCount('attendanceRecords'))
-                ->orderBy('employee_code')
-                ->get()
-                ->map(fn (Employee $employee) => [
-                    'id' => $employee->id,
-                    'employee_code' => $employee->employee_code,
-                    'full_name' => $employee->full_name,
-                    'email' => $employee->user?->email,
-                    'position' => $employee->position,
-                    'role' => $employee->attendanceRole()->label(),
-                    'department' => $employee->department,
-                    'avatar' => $employee->user?->avatarUrl(),
-                    'workplace_id' => $employee->default_workplace_id,
-                    'workplace' => $employee->defaultWorkplace?->name,
-                    'is_active' => $employee->is_active && ($employee->user->is_active ?? true),
-                    'attendance_records_count' => $viewer->can('monitor-attendance') ? $employee->attendance_records_count : null,
-                ]),
+            'employees' => ! $isStaff ? $items->map(fn (Employee $employee) => [
+                'id' => $employee->id,
+                'employee_code' => $employee->employee_code,
+                'full_name' => $employee->full_name,
+                'email' => $employee->user?->email,
+                'position' => $employee->position,
+                'role' => $employee->attendanceRole()->label(),
+                'department' => $employee->department,
+                'avatar' => $employee->user?->avatarUrl(),
+                'workplace_id' => $employee->default_workplace_id,
+                'workplace' => $employee->defaultWorkplace?->name,
+                'is_active' => $employee->is_active && ($employee->user->is_active ?? true),
+                'attendance_records_count' => $viewer->can('monitor-attendance') ? $employee->attendance_records_count : null,
+            ]) : [],
         ]);
     }
 
@@ -164,7 +225,8 @@ class EmployeeController extends Controller
                 'is_active' => $request->boolean('is_active'),
             ]);
 
-            $employee->user?->fill([
+            $account = $employee->user;
+            $account?->fill([
                 'name' => $employee->full_name,
                 'email' => $request->string('email')->toString(),
                 'is_active' => $employee->is_active,
@@ -172,10 +234,13 @@ class EmployeeController extends Controller
             ]);
 
             if ($request->filled('password')) {
-                $employee->user?->fill(['password' => $request->string('password')->toString()]);
+                $account?->fill(['password' => $request->string('password')->toString()]);
             }
 
-            $employee->user?->save();
+            if ($account?->isDirty(['password', 'email'])) {
+                $account->setRememberToken(null);
+            }
+            $account?->save();
 
             if ($role !== $originalRole || $employee->default_workplace_id !== $original['default_workplace_id']) {
                 foreach ([$employee->outsideWorkRecords(), $employee->correctionRequests()] as $requests) {

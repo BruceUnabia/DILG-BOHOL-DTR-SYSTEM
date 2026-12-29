@@ -124,17 +124,17 @@ test('a cluster head cannot see or decide another workplace’s tickets or revok
     expect($code->fresh()->revoked_at)->toBeNull();
 });
 
-test('Field Officer and OPD codes go to their own reviewer even when sharing an office', function () {
+test('Field Officer and Program Coordinator codes go to their own reviewer even when sharing an office', function () {
     $field = employeeAt();
     $field->user->update(['role' => UserRole::FieldOfficer]);
-    $opd = employeeAt($field->defaultWorkplace);
-    $opd->user->update(['role' => UserRole::Opd]);
+    $coordinator = employeeAt($field->defaultWorkplace);
+    $coordinator->user->update(['role' => UserRole::ProgramCoordinator]);
     $fieldRequest = AccessCodeRequest::factory()->for($field)->create();
-    $opdRequest = AccessCodeRequest::factory()->for($opd)->create();
+    $coordinatorRequest = AccessCodeRequest::factory()->for($coordinator)->create();
     $head = User::factory()->create(['role' => UserRole::ClusterHead, 'workplace_id' => $field->default_workplace_id]);
     $hr = User::factory()->humanResources()->create();
 
-    foreach ([[$head, $fieldRequest, $opdRequest, $hr], [$hr, $opdRequest, $fieldRequest, $head]] as [$reviewer, $assigned, $other, $unassigned]) {
+    foreach ([[$head, $fieldRequest, $coordinatorRequest, $hr], [$hr, $coordinatorRequest, $fieldRequest, $head]] as [$reviewer, $assigned, $other, $unassigned]) {
         $this->actingAs($reviewer)->get(route('admin.access-codes.index'))->assertInertia(fn (Assert $page) => $page
             ->where('pendingCount', 1)->where('requests.data.0.id', $assigned->id));
         $this->post(route('admin.access-codes.review', $other), ['decision' => 'reject'])->assertNotFound();
@@ -199,4 +199,15 @@ test('legacy shared codes cannot be used and permanent QR signs still work repea
     $this->postJson(route('attendance.access'), ['code' => $qr->qrPayload()])->assertOk();
     $this->postJson(route('attendance.access'), ['code' => $qr->qrPayload()])->assertOk();
     expect($qr->fresh()->use_count)->toBe(2);
+});
+
+test('reviewing the last access request on a page returns to the nearest populated page', function () {
+    $employee = employeeAt();
+    $tickets = AccessCodeRequest::factory()->for($employee)->count(16)->create();
+    $filters = ['workplace' => $employee->default_workplace_id, 'page' => 2];
+    $url = route('admin.access-codes.index', $filters);
+    $this->actingAs(User::factory()->humanResources()->create())->get($url)
+        ->assertInertia(fn (Assert $page) => $page->where('requests.current_page', 2)->has('requests.data', 1));
+    $this->post(route('admin.access-codes.review', [$tickets->last(), 'page' => 2]), ['decision' => 'reject', 'workplace' => $employee->default_workplace_id])->assertRedirect($url);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('requests.current_page', 1)->has('requests.data', 15));
 });

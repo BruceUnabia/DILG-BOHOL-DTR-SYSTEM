@@ -22,8 +22,10 @@ import { index as corrections } from '@/routes/admin/corrections';
 import { show as employeeProfile } from '@/routes/admin/employees';
 import type { AttendanceRecord, ResourcePage } from '@/types/dtr';
 
+import { useListContext } from '@/composables/useListContext';
+const { detailOptions, rememberPosition } = useListContext();
 defineOptions({
-    layout: { breadcrumbs: [{ title: 'Attendance', href: index() }] },
+    layout: { breadcrumbs: [{ title: 'Attendance Records', href: index() }] },
 });
 
 const avatarColors = [
@@ -70,7 +72,7 @@ const photoLabels: Record<string, string> = {
 };
 
 const hasFilters = computed(() => Object.values(filters).some(Boolean));
-const { busy, error } = useAutoFilters(
+const { busy, error, retry, retryable } = useAutoFilters(
     index.url(),
     () => ({
         ...filters,
@@ -255,7 +257,13 @@ const selectClass =
         <div
             class="flex min-h-5 flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"
         >
-            <FilterFeedback v-if="busy || error" :busy="busy" :error="error" />
+            <FilterFeedback
+                v-if="busy || error"
+                :busy="busy"
+                :error="error"
+                :retryable="retryable"
+                @retry="retry"
+            />
             <span v-else role="status"
                 >{{ records.meta.total }}
                 {{ records.meta.total === 1 ? 'record' : 'records' }}</span
@@ -269,260 +277,288 @@ const selectClass =
             >
         </div>
 
-        <section
-            aria-label="Attendance records"
-            class="divide-y overflow-hidden rounded-xl border bg-card xl:hidden"
-        >
-            <p
-                v-if="!records.data.length"
-                class="p-4 text-sm text-muted-foreground"
+        <template v-if="!busy && !error"
+            ><section
+                aria-label="Attendance records"
+                class="divide-y overflow-hidden rounded-xl border bg-card xl:hidden"
             >
-                No records match these filters.
-            </p>
-            <details
-                v-for="record in records.data"
-                :key="record.id"
-                class="px-4 py-1 wrap-anywhere"
-                :class="rowColors[record.geofence_status]"
-            >
-                <summary class="cursor-pointer py-3 text-sm">
-                    <EmployeeIdentity
-                        v-if="record.employee"
-                        :name="record.employee.full_name"
-                        :office="record.employee.assigned_office"
-                        class="inline-block max-w-[90%] align-top"
-                    /><strong v-else>{{ record.transaction_number }}</strong>
-                    <span class="mt-1 block text-muted-foreground"
-                        >{{ record.type_label }} ·
-                        {{ formatDateTime(record.effective_at) }}</span
-                    >
-                    <span v-if="record.voided_at" class="text-destructive"
-                        >Voided</span
-                    >
-                    <span
-                        v-if="record.missing_time_out"
-                        class="mr-2 text-xs font-semibold text-primary"
-                        >Missing time-out</span
-                    >
-                    <GeofenceBadge :status="record.geofence_status" />
-                    <span class="ml-2 text-xs text-muted-foreground">{{
-                        record.photo_location
-                    }}</span>
-                </summary>
-                <div class="grid gap-1 pb-3 text-sm">
-                    <p>Attendance site &middot; {{ record.workplace?.name }}</p>
-                    <Link
-                        v-if="record.latest_correction_status"
-                        :href="corrections({ query: { record: record.id } })"
-                        class="inline-flex min-h-11 w-fit items-center gap-2 text-primary underline"
-                    >
-                        Correction
-                        <RequestStatusBadge
-                            :status="record.latest_correction_status"
-                        />
-                    </Link>
-                    <p v-if="record.is_adjusted">
-                        Recorded {{ formatDateTime(record.recorded_at) }}
-                    </p>
-                    <p v-if="record.source === 'correction'">Via correction</p>
-                    <p>
-                        Distance {{ formatMeters(record.distance_meters) }} ·
-                        GPS accuracy
-                        {{ formatMeters(record.gps_accuracy_meters) }}
-                    </p>
-                    <Link
-                        v-if="record.employee"
-                        :href="employeeProfile(record.employee.id)"
-                        class="inline-flex min-h-11 items-center text-primary underline"
-                        >Employee {{ record.employee.employee_code }}</Link
-                    >
-                    <Link
-                        :href="show(record.id)"
-                        class="inline-flex min-h-11 items-center text-primary underline"
-                        >View {{ record.transaction_number }}</Link
-                    >
-                </div>
-            </details>
-        </section>
-        <div class="hidden overflow-x-auto rounded-xl border bg-card xl:block">
-            <table class="w-full min-w-[60rem] table-fixed text-sm">
-                <thead
-                    class="border-b bg-muted/50 text-left text-xs text-muted-foreground"
+                <p
+                    v-if="!records.data.length"
+                    class="p-4 text-sm text-muted-foreground"
                 >
-                    <tr>
-                        <th class="px-3 py-2 font-medium">Transaction</th>
-                        <th class="w-[24%] px-3 py-2 font-medium">Employee</th>
-                        <th class="px-3 py-3 font-medium">Time</th>
-                        <th class="px-3 py-2 font-medium">Attendance site</th>
-                        <th class="px-3 py-2 font-medium">Geofence</th>
-                        <th class="w-28 px-3 py-2 text-right font-medium">
-                            Distance
-                        </th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y">
-                    <tr v-if="records.data.length === 0">
-                        <td
-                            colspan="6"
-                            class="px-3 py-8 text-center text-muted-foreground"
+                    No records match these filters.
+                </p>
+                <details
+                    v-for="record in records.data"
+                    :key="record.id"
+                    class="px-4 py-1 wrap-anywhere"
+                    :class="rowColors[record.geofence_status]"
+                >
+                    <summary class="cursor-pointer py-3 text-sm">
+                        <EmployeeIdentity
+                            v-if="record.employee"
+                            :name="record.employee.full_name"
+                            :office="record.employee.assigned_office"
+                            class="inline-block max-w-[90%] align-top"
+                        /><strong v-else>{{
+                            record.transaction_number
+                        }}</strong>
+                        <span class="mt-1 block text-muted-foreground"
+                            >{{ record.type_label }} ·
+                            {{ formatDateTime(record.effective_at) }}</span
                         >
-                            No records match these filters.
-                        </td>
-                    </tr>
-                    <tr
-                        v-for="record in records.data"
-                        :key="record.id"
-                        class="hover:brightness-95 dark:hover:brightness-110"
-                        :class="rowColors[record.geofence_status]"
+                        <span v-if="record.voided_at" class="text-destructive"
+                            >Voided</span
+                        >
+                        <span
+                            v-if="record.missing_time_out"
+                            class="mr-2 text-xs font-semibold text-primary"
+                            >Missing time-out</span
+                        >
+                        <GeofenceBadge :status="record.geofence_status" />
+                        <span class="ml-2 text-xs text-muted-foreground">{{
+                            record.photo_location
+                        }}</span>
+                    </summary>
+                    <div class="grid gap-1 pb-3 text-sm">
+                        <p>
+                            Attendance site &middot;
+                            {{ record.workplace?.name }}
+                        </p>
+                        <Link
+                            v-if="record.latest_correction_status"
+                            :href="
+                                corrections({ query: { record: record.id } })
+                            "
+                            class="inline-flex min-h-11 w-fit items-center gap-2 text-primary underline"
+                        >
+                            Correction
+                            <RequestStatusBadge
+                                :status="record.latest_correction_status"
+                            />
+                        </Link>
+                        <p v-if="record.is_adjusted">
+                            Recorded {{ formatDateTime(record.recorded_at) }}
+                        </p>
+                        <p v-if="record.source === 'correction'">
+                            Via correction
+                        </p>
+                        <p>
+                            Distance
+                            {{ formatMeters(record.distance_meters) }} · GPS
+                            accuracy
+                            {{ formatMeters(record.gps_accuracy_meters) }}
+                        </p>
+                        <Link
+                            v-if="record.employee"
+                            :href="employeeProfile(record.employee.id)"
+                            class="inline-flex min-h-11 items-center text-primary underline"
+                            >Employee {{ record.employee.employee_code }}</Link
+                        >
+                        <Link
+                            :href="show(record.id, detailOptions)"
+                            @before="rememberPosition"
+                            class="inline-flex min-h-11 items-center text-primary underline"
+                            >View {{ record.transaction_number }}</Link
+                        >
+                    </div>
+                </details>
+            </section>
+            <div
+                class="hidden overflow-x-auto rounded-xl border bg-card xl:block"
+            >
+                <table class="w-full min-w-[60rem] table-fixed text-sm">
+                    <thead
+                        class="border-b bg-muted/50 text-left text-xs text-muted-foreground"
                     >
-                        <td class="px-3 py-3">
-                            <Link
-                                :href="show(record.id)"
-                                class="font-mono text-xs whitespace-nowrap text-muted-foreground hover:text-primary hover:underline"
-                                >{{ record.transaction_number }}</Link
+                        <tr>
+                            <th class="px-3 py-2 font-medium">Transaction</th>
+                            <th class="w-[24%] px-3 py-2 font-medium">
+                                Employee
+                            </th>
+                            <th class="px-3 py-3 font-medium">Time</th>
+                            <th class="px-3 py-2 font-medium">
+                                Attendance site
+                            </th>
+                            <th class="px-3 py-2 font-medium">Geofence</th>
+                            <th class="w-28 px-3 py-2 text-right font-medium">
+                                Distance
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr v-if="records.data.length === 0">
+                            <td
+                                colspan="6"
+                                class="px-3 py-8 text-center text-muted-foreground"
                             >
-                            <span
-                                class="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs"
-                                >{{ record.photo_location }}</span
-                            >
-                            <p
-                                v-if="record.missing_time_out"
-                                class="text-xs font-semibold text-primary"
-                            >
-                                Missing time-out
-                            </p>
-                            <Link
-                                v-if="record.latest_correction_status"
-                                :href="
-                                    corrections({
-                                        query: { record: record.id },
-                                    })
-                                "
-                                class="mt-1 inline-flex items-center gap-1 text-xs text-primary underline"
-                            >
-                                Correction
-                                <RequestStatusBadge
-                                    :status="record.latest_correction_status"
-                                />
-                            </Link>
-                            <div
-                                v-if="record.source === 'correction'"
-                                class="text-[11px] text-muted-foreground"
-                            >
-                                via correction
-                            </div>
-                            <div
-                                v-if="record.voided_at"
-                                class="text-xs text-red-700 dark:text-red-300"
-                            >
-                                voided
-                            </div>
-                        </td>
-                        <td class="px-3 py-3">
-                            <Link
-                                v-if="record.employee"
-                                :href="employeeProfile(record.employee.id)"
-                                class="flex items-center gap-2.5 hover:underline"
-                            >
+                                No records match these filters.
+                            </td>
+                        </tr>
+                        <tr
+                            v-for="record in records.data"
+                            :key="record.id"
+                            class="hover:brightness-95 dark:hover:brightness-110"
+                            :class="rowColors[record.geofence_status]"
+                        >
+                            <td class="px-3 py-3">
+                                <Link
+                                    :href="show(record.id, detailOptions)"
+                                    @before="rememberPosition"
+                                    class="font-mono text-xs whitespace-nowrap text-muted-foreground hover:text-primary hover:underline"
+                                    >{{ record.transaction_number }}</Link
+                                >
                                 <span
-                                    aria-hidden="true"
-                                    class="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold"
-                                    :class="
-                                        avatarColors[
-                                            record.employee.id %
-                                                avatarColors.length
-                                        ]
+                                    class="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs"
+                                    >{{ record.photo_location }}</span
+                                >
+                                <p
+                                    v-if="record.missing_time_out"
+                                    class="text-xs font-semibold text-primary"
+                                >
+                                    Missing time-out
+                                </p>
+                                <Link
+                                    v-if="record.latest_correction_status"
+                                    :href="
+                                        corrections({
+                                            query: { record: record.id },
+                                        })
                                     "
+                                    class="mt-1 inline-flex items-center gap-1 text-xs text-primary underline"
+                                >
+                                    Correction
+                                    <RequestStatusBadge
+                                        :status="
+                                            record.latest_correction_status
+                                        "
+                                    />
+                                </Link>
+                                <div
+                                    v-if="record.source === 'correction'"
+                                    class="text-[11px] text-muted-foreground"
+                                >
+                                    via correction
+                                </div>
+                                <div
+                                    v-if="record.voided_at"
+                                    class="text-xs text-red-700 dark:text-red-300"
+                                >
+                                    voided
+                                </div>
+                            </td>
+                            <td class="px-3 py-3">
+                                <Link
+                                    v-if="record.employee"
+                                    :href="employeeProfile(record.employee.id)"
+                                    class="flex items-center gap-2.5 hover:underline"
+                                >
+                                    <span
+                                        aria-hidden="true"
+                                        class="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold"
+                                        :class="
+                                            avatarColors[
+                                                record.employee.id %
+                                                    avatarColors.length
+                                            ]
+                                        "
+                                    >
+                                        {{
+                                            getInitials(
+                                                record.employee.full_name.replace(
+                                                    /\s+\([^()]*\)$/,
+                                                    '',
+                                                ),
+                                            )
+                                        }}
+                                    </span>
+                                    <EmployeeIdentity
+                                        :name="record.employee.full_name"
+                                        :office="
+                                            record.employee.assigned_office
+                                        "
+                                /></Link>
+                                <span v-else>—</span>
+                            </td>
+                            <td class="px-3 py-3">
+                                <time
+                                    :datetime="record.effective_at"
+                                    :title="formatDateTime(record.effective_at)"
+                                    class="flex items-center gap-1.5 font-semibold whitespace-nowrap"
+                                >
+                                    <component
+                                        :is="
+                                            record.type === 'time_in'
+                                                ? ArrowDownLeft
+                                                : ArrowUpRight
+                                        "
+                                        class="size-4 text-muted-foreground"
+                                        aria-hidden="true"
+                                    />
+                                    {{ formatTime(record.effective_at) }}
+                                </time>
+                                <div
+                                    class="text-xs whitespace-nowrap text-muted-foreground"
                                 >
                                     {{
-                                        getInitials(
-                                            record.employee.full_name.replace(
-                                                /\s+\([^()]*\)$/,
-                                                '',
-                                            ),
-                                        )
-                                    }}
-                                </span>
-                                <EmployeeIdentity
-                                    :name="record.employee.full_name"
-                                    :office="record.employee.assigned_office"
-                            /></Link>
-                            <span v-else>—</span>
-                        </td>
-                        <td class="px-3 py-3">
-                            <time
-                                :datetime="record.effective_at"
-                                :title="formatDateTime(record.effective_at)"
-                                class="flex items-center gap-1.5 font-semibold whitespace-nowrap"
-                            >
-                                <component
-                                    :is="
                                         record.type === 'time_in'
-                                            ? ArrowDownLeft
-                                            : ArrowUpRight
-                                    "
-                                    class="size-4 text-muted-foreground"
-                                    aria-hidden="true"
+                                            ? 'Time-in'
+                                            : 'Time-out'
+                                    }}
+                                    · {{ formatShortDate(record.effective_at) }}
+                                </div>
+                                <div
+                                    v-if="record.is_adjusted"
+                                    class="text-xs text-sky-700 dark:text-sky-300"
+                                >
+                                    Recorded
+                                    {{ formatDateTime(record.recorded_at) }}
+                                </div>
+                            </td>
+                            <td class="px-3 py-3 wrap-anywhere">
+                                {{ record.workplace?.name }}
+                            </td>
+                            <td class="px-3 py-3">
+                                <GeofenceBadge
+                                    :status="record.geofence_status"
                                 />
-                                {{ formatTime(record.effective_at) }}
-                            </time>
-                            <div
-                                class="text-xs whitespace-nowrap text-muted-foreground"
+                            </td>
+                            <td
+                                class="px-3 py-3 text-right whitespace-nowrap tabular-nums"
                             >
-                                {{
-                                    record.type === 'time_in'
-                                        ? 'Time-in'
-                                        : 'Time-out'
-                                }}
-                                · {{ formatShortDate(record.effective_at) }}
-                            </div>
-                            <div
-                                v-if="record.is_adjusted"
-                                class="text-xs text-sky-700 dark:text-sky-300"
-                            >
-                                Recorded
-                                {{ formatDateTime(record.recorded_at) }}
-                            </div>
-                        </td>
-                        <td class="px-3 py-3 wrap-anywhere">
-                            {{ record.workplace?.name }}
-                        </td>
-                        <td class="px-3 py-3">
-                            <GeofenceBadge :status="record.geofence_status" />
-                        </td>
-                        <td
-                            class="px-3 py-3 text-right whitespace-nowrap tabular-nums"
-                        >
-                            <span
-                                class="font-semibold"
-                                :class="{
-                                    'text-rose-700 dark:text-rose-300':
-                                        record.geofence_status === 'outside',
-                                }"
-                                >{{
-                                    formatMeters(record.distance_meters)
-                                }}</span
-                            >
-                            <div
-                                v-if="record.gps_accuracy_meters !== null"
-                                class="text-xs text-muted-foreground"
-                                title="GPS accuracy"
-                            >
-                                <span class="sr-only">GPS accuracy </span>±{{
-                                    formatMeters(record.gps_accuracy_meters)
-                                }}
-                            </div>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+                                <span
+                                    class="font-semibold"
+                                    :class="{
+                                        'text-rose-700 dark:text-rose-300':
+                                            record.geofence_status ===
+                                            'outside',
+                                    }"
+                                    >{{
+                                        formatMeters(record.distance_meters)
+                                    }}</span
+                                >
+                                <div
+                                    v-if="record.gps_accuracy_meters !== null"
+                                    class="text-xs text-muted-foreground"
+                                    title="GPS accuracy"
+                                >
+                                    <span class="sr-only">GPS accuracy </span
+                                    >±{{
+                                        formatMeters(record.gps_accuracy_meters)
+                                    }}
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
-        <PaginationLinks
-            :links="records.meta.links"
-            :from="records.meta.from"
-            :to="records.meta.to"
-            :total="records.meta.total"
-        />
+            <PaginationLinks
+                :links="records.meta.links"
+                :from="records.meta.from"
+                :to="records.meta.to"
+                :total="records.meta.total"
+            />
+        </template>
     </div>
 </template>

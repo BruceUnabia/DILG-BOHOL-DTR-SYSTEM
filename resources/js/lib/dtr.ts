@@ -92,6 +92,31 @@ export function deviceId(): string | null {
     }
 }
 
+export function cameraErrorMessage(error: unknown): string {
+    // QR libraries may wrap a browser exception in a string.
+    const reason = String(error);
+    if (
+        /NotAllowedError|PermissionDeniedError|permission denied/i.test(reason)
+    ) {
+        return 'Camera access is blocked. Allow camera access for this site in your browser and device settings, then retry.';
+    }
+    if (/NotReadableError|TrackStartError|AbortError/i.test(reason)) {
+        return 'Camera unavailable. Close other apps or tabs using the camera, then retry.';
+    }
+    if (/NotFoundError|OverconstrainedError/i.test(reason)) {
+        return 'No compatible camera found. Connect a camera or use a device with a camera.';
+    }
+    return 'Could not open the camera. Retry or open this page in Chrome or Safari.';
+}
+
+export function cameraAvailabilityError(): string | null {
+    if (!window.isSecureContext)
+        return 'Open the secure HTTPS version of this page to use the camera.';
+    if (!navigator.mediaDevices?.getUserMedia)
+        return 'Open this page in a browser with camera support, such as Chrome or Safari.';
+    return null;
+}
+
 export type LocationResult =
     | { ok: true; latitude: number; longitude: number; accuracy: number }
     | { ok: false; error: string };
@@ -102,12 +127,13 @@ export type LocationResult =
  */
 export function getCurrentLocation(
     timeoutMs = 20_000,
+    fallbackTimeoutMs = timeoutMs,
 ): Promise<LocationResult> {
     return new Promise((resolve) => {
-        if (!('geolocation' in navigator)) {
+        if (!navigator.geolocation) {
             resolve({
                 ok: false,
-                error: 'Geolocation is not supported by this browser',
+                error: 'Open this page in a browser that supports location',
             });
 
             return;
@@ -116,7 +142,7 @@ export function getCurrentLocation(
         if (!window.isSecureContext) {
             resolve({
                 ok: false,
-                error: 'Location requires HTTPS (insecure page)',
+                error: 'Open the secure HTTPS version of this page to use location',
             });
 
             return;
@@ -140,17 +166,23 @@ export function getCurrentLocation(
                         return;
                     }
                     const reasons: Record<number, string> = {
-                        1: 'Location permission denied',
-                        2: 'Location unavailable',
+                        1: 'Location permission denied. Allow location for both the browser and this site',
+                        2: 'Location unavailable. Turn on device location and try again',
                         3: 'Location timed out. Check that precise location is enabled and move near a window',
                     };
 
                     resolve({
                         ok: false,
-                        error: reasons[error.code] ?? error.message,
+                        error:
+                            reasons[error.code] ??
+                            'Could not read your location. Check your device settings and retry',
                     });
                 },
-                { enableHighAccuracy, timeout: timeoutMs, maximumAge: 0 },
+                {
+                    enableHighAccuracy,
+                    timeout: enableHighAccuracy ? timeoutMs : fallbackTimeoutMs,
+                    maximumAge: 0,
+                },
             );
         }
         locate(true);

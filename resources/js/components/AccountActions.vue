@@ -31,10 +31,21 @@ const headerUser = computed(() => ({
                 ?.full_name) ||
         user.value.name,
 }));
-const { items, total, markRead, refresh, failed, loaded } = useNotifications();
+const { items, total, markRead, refresh, failed, loaded, saving } =
+    useNotifications();
 const hasUpdates = computed(() =>
     items.value.some((item) => item.unread && item.version !== null),
 );
+function reachedDestination(url: string, href: string) {
+    const current = new URL(url, window.location.origin);
+    const target = new URL(href, window.location.origin);
+    return (
+        current.pathname === target.pathname &&
+        [...target.searchParams].every(
+            ([key, value]) => current.searchParams.get(key) === value,
+        )
+    );
+}
 </script>
 
 <template>
@@ -47,7 +58,7 @@ const hasUpdates = computed(() =>
             "
         >
             <DropdownMenuTrigger
-                class="relative grid size-11 place-items-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent"
+                class="relative grid size-11 place-items-center rounded-full hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary"
                 :aria-label="
                     total
                         ? 'Notifications, ' + total + ' needing attention'
@@ -76,7 +87,7 @@ const hasUpdates = computed(() =>
                     class="min-h-11 cursor-pointer"
                     @select.prevent="refresh"
                 >
-                    Couldn’t refresh notifications. Try again
+                    Couldn’t sync notifications. Try again
                 </DropdownMenuItem>
                 <p
                     v-else-if="!loaded"
@@ -95,12 +106,21 @@ const hasUpdates = computed(() =>
                 <DropdownMenuItem
                     v-for="item in items"
                     :key="item.key"
+                    :disabled="saving && !!item.version"
                     as-child
                 >
                     <Link
                         :href="item.href"
                         class="flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-lg p-3"
-                        @click="markRead(item.key)"
+                        :on-success="
+                            (page) => {
+                                if (
+                                    item.version &&
+                                    reachedDestination(page.url, item.href)
+                                )
+                                    void markRead(item);
+                            }
+                        "
                     >
                         <span class="min-w-0 flex-1">
                             <span class="block font-medium">{{
@@ -118,13 +138,8 @@ const hasUpdates = computed(() =>
                             v-if="item.unread"
                             :count="item.count"
                         />
-                        <span
-                            :class="
-                                item.unread
-                                    ? 'sr-only'
-                                    : 'text-xs text-muted-foreground'
-                            "
-                            >{{ item.count }}</span
+                        <span v-if="item.unread" class="sr-only"
+                            >{{ item.count }} needing attention</span
                         >
                         <ChevronRight
                             class="size-4 text-muted-foreground"
@@ -135,6 +150,7 @@ const hasUpdates = computed(() =>
                 <template v-if="hasUpdates">
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                        :disabled="saving"
                         class="min-h-11 cursor-pointer justify-center text-primary"
                         @select.prevent="markRead()"
                     >
@@ -145,7 +161,7 @@ const hasUpdates = computed(() =>
         </DropdownMenu>
         <DropdownMenu>
             <DropdownMenuTrigger
-                class="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full p-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:rounded-lg sm:px-2 [&>div]:hidden xl:[&>div]:grid xl:[&>div]:max-w-32"
+                class="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:rounded-lg sm:px-2 [&>div]:hidden xl:[&>div]:grid xl:[&>div]:max-w-32"
                 aria-label="Account menu"
             >
                 <UserInfo :user="headerUser" />

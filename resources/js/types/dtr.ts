@@ -65,6 +65,10 @@ export type AttendanceRecord = AttendanceSummary & {
 };
 
 export type CorrectionRequest = {
+    original_time?: string | null;
+    rejection_reason?: string | null;
+    review_stage?: string | null;
+    work_date?: string | null;
     can_review?: boolean;
     can_return?: boolean;
     id: number;
@@ -73,8 +77,8 @@ export type CorrectionRequest = {
     reason: string;
     proposed_time: string | null;
     proposed_end_time: string | null;
-    proposed_details: string | null;
     original_values?: Record<string, unknown> | null;
+    paired_time?: string | null;
     status: RequestStatus;
     review_notes?: string | null;
     reviewed_at?: string | null;
@@ -103,6 +107,19 @@ export type Workplace = {
     max_gps_accuracy_meters?: number;
     is_active?: boolean;
     attendance_records_count?: number;
+};
+
+export type RequestFilters = {
+    recent?: string | number;
+    request_id?: string | number;
+    review: boolean;
+    record?: string | number;
+    search?: string;
+    status?: string;
+    workplace_id?: number | string;
+    correction_type?: string;
+    date_from?: string;
+    date_to?: string;
 };
 
 export type PaginationLink = {
@@ -153,4 +170,21 @@ export type DailyTimeRecordDay = {
     morning: string | null;
     afternoon: string | null;
     fullDay: string | null;
+};
+
+export type PersonalRequest = {
+    id: number;
+    status: RequestStatus | 'awaiting';
+    type_label?: string;
+    activity_name?: string;
+    work_date?: string | null;
+    work_end_date?: string | null;
+    period?: string;
+    location?: string;
+    created_at: string | null;
+    endorsed_at?: string | null;
+    reviewed_at?: string | null;
+    review_stage?: string | null;
+    rejection_reason?: string | null;
+    reason: string;
 };

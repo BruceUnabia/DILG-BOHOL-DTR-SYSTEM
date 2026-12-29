@@ -9,6 +9,7 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import type { NavItem } from '@/types';
@@ -22,6 +23,7 @@ const props = withDefaults(
 );
 
 const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
+const { setOpenMobile } = useSidebar();
 const { countFor } = useNotifications();
 const links = computed(() =>
     props.items.map((item) => ({
@@ -29,18 +31,21 @@ const links = computed(() =>
         count: countFor(item.href),
         isActive: item.exact
             ? isCurrentUrl(item.href)
-            : isCurrentOrParentUrl(item.href),
+            : isCurrentOrParentUrl(item.activeHref ?? item.href),
     })),
 );
 </script>
 
 <template>
     <SidebarGroup class="px-2 py-0">
-        <SidebarGroupLabel>{{ label }}</SidebarGroupLabel>
+        <SidebarGroupLabel class="group-data-[collapsible=icon]:hidden">{{
+            label
+        }}</SidebarGroupLabel>
         <SidebarMenu>
             <SidebarMenuItem v-for="item in links" :key="item.title">
                 <SidebarMenuButton
                     as-child
+                    class="h-auto min-h-11 hover:bg-muted"
                     :is-active="item.isActive"
                     :tooltip="item.title"
                 >
@@ -55,10 +60,14 @@ const links = computed(() =>
                                 : item.title
                         "
                         class="relative"
+                        @success="setOpenMobile(false)"
                         :aria-current="item.isActive ? 'page' : undefined"
                     >
                         <component :is="item.icon" />
-                        <span class="truncate">{{ item.title }}</span>
+                        <span
+                            class="min-w-0 leading-snug group-data-[collapsible=icon]:sr-only"
+                            >{{ item.title }}</span
+                        >
                         <NotificationBadge
                             :count="item.count"
                             class="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:h-3.5 group-data-[collapsible=icon]:min-w-3.5 group-data-[collapsible=icon]:px-0.5 group-data-[collapsible=icon]:text-[9px]"

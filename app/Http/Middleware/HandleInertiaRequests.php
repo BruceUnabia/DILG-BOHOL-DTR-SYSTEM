@@ -49,6 +49,7 @@ class HandleInertiaRequests extends Middleware
                 'isHumanResources' => $request->user()?->isHumanResources() ?? false,
                 'isOfficeAdmin' => $request->user()?->isOfficeAdmin() ?? false,
                 'isClusterHead' => $user?->isClusterHead() ?? false,
+                'clusterWorkplaceId' => $user?->isClusterHead() ? $user->workplace_id : null,
             ],
             'timezone' => config('app.timezone'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',

@@ -1,9 +1,10 @@
 import { router, useHttp, usePage } from '@inertiajs/vue3';
-import { useIntervalFn, useStorage } from '@vueuse/core';
+import { useIntervalFn } from '@vueuse/core';
 import { computed, inject, onMounted, onUnmounted, provide, ref } from 'vue';
 import type { InjectionKey } from 'vue';
 import { toUrl } from '@/lib/utils';
 import { notifications } from '@/routes';
+import { read } from '@/routes/notifications';
 import type { NavItem } from '@/types';
 
 type Notice = {
@@ -23,17 +24,17 @@ function createNotifications() {
     const failed = ref(false);
     const loaded = ref(false);
     const http = useHttp<Record<string, never>, Feed>({});
-    const seen = useStorage<Record<string, string>>(
-        () => 'dtr-notifications-' + page.props.auth.user?.id,
-        {},
-        undefined,
-        { writeDefaults: false },
-    );
+    const receipts = useHttp<{ versions: Record<string, string> }, Feed>({
+        versions: {},
+    });
+    const saving = computed(() => receipts.processing);
+    let revision = 0;
+    let queuedRefresh = false;
     const items = computed(() =>
         Object.entries(feed.value).map(([key, item]) => ({
             ...item,
             key,
-            unread: item.version === null || seen.value[key] !== item.version,
+            unread: item.count > 0,
         })),
     );
     const unread = computed(() => items.value.filter((item) => item.unread));
@@ -50,24 +51,43 @@ function createNotifications() {
         );
     }
 
-    function markRead(key?: string) {
-        for (const item of unread.value) {
-            if (item.version !== null && (!key || item.key === key)) {
-                seen.value[item.key] = item.version;
-            }
+    async function markRead(snapshot?: Notice & { key: string }) {
+        const versions: Record<string, string> = {};
+        for (const item of snapshot ? [snapshot] : unread.value) {
+            if (item.version) versions[item.key] = item.version;
+        }
+        if (!Object.keys(versions).length || saving.value) return;
+        revision++;
+        receipts.versions = versions;
+        try {
+            feed.value = await receipts.submit(read());
+            failed.value = false;
+        } catch {
+            failed.value = true;
+        } finally {
+            if (queuedRefresh) void refresh();
         }
     }
 
     async function refresh() {
-        if (http.processing || document.hidden) return;
+        if (document.hidden) return;
+        if (http.processing || saving.value) {
+            queuedRefresh = true;
+            return;
+        }
+        queuedRefresh = false;
+        const current = revision;
         try {
             const result = await http.submit(notifications());
+            if (current !== revision) return;
             if (!result || typeof result !== 'object') throw new Error();
             feed.value = result;
             failed.value = false;
             loaded.value = true;
         } catch {
-            failed.value = true;
+            if (current === revision) failed.value = true;
+        } finally {
+            if (queuedRefresh && !saving.value) void refresh();
         }
     }
 
@@ -89,7 +109,16 @@ function createNotifications() {
         document.removeEventListener('visibilitychange', refresh);
     });
 
-    return { items, total, countFor, markRead, refresh, failed, loaded };
+    return {
+        items,
+        total,
+        countFor,
+        markRead,
+        refresh,
+        failed,
+        loaded,
+        saving,
+    };
 }
 
 export function provideNotifications() {

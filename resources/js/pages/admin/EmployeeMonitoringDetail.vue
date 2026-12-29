@@ -145,12 +145,12 @@ function changeMonth(event: Event): void {
         <Head :title="employee.name + ' · Employee Monitoring'" />
         <Link
             :href="index({ query: { ...filters } })"
-            class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
+            class="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-muted-foreground hover:text-primary"
             ><ArrowLeft class="size-4" /> All employees</Link
         >
         <header class="flex flex-wrap items-center justify-between gap-4">
-            <div class="min-w-0 space-y-1">
-                <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+            <div class="min-w-0 space-y-1 wrap-anywhere">
+                <h1 class="text-xl font-semibold tracking-tight">
                     {{ employee.name }}
                 </h1>
                 <p class="text-sm text-muted-foreground">
@@ -218,7 +218,7 @@ function changeMonth(event: Event): void {
                 type="month"
                 aria-label="Reporting month"
                 :value="filters.month"
-                class="mb-2 min-w-0 rounded-md border bg-background px-2 py-1.5 text-sm"
+                class="mb-2 min-h-11 min-w-0 rounded-md border bg-background px-2 py-1.5 text-sm"
                 @change="changeMonth"
             />
         </div>
@@ -231,7 +231,9 @@ function changeMonth(event: Event): void {
                         : 'Monthly comparison'
                 }}
             </h2>
-            <table class="w-full text-sm tabular-nums">
+            <table
+                class="w-full text-sm tabular-nums max-sm:block max-sm:[&_tbody]:block max-sm:[&_td]:flex max-sm:[&_td]:flex-col max-sm:[&_td]:items-center max-sm:[&_td]:justify-between max-sm:[&_td]:p-1 max-sm:[&_thead]:sr-only max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-3"
+            >
                 <thead
                     class="border-b bg-muted/60 text-xs text-muted-foreground"
                 >
@@ -248,34 +250,52 @@ function changeMonth(event: Event): void {
                         :key="metric.key"
                         class="text-center hover:bg-muted/30"
                     >
-                        <th scope="row" class="p-2 text-left font-medium">
+                        <th
+                            scope="row"
+                            class="p-2 text-left font-medium max-sm:col-span-3"
+                        >
                             <Link
                                 :href="detail(metric.view)"
-                                class="hover:underline"
+                                class="inline-flex min-h-11 items-center hover:underline"
                                 >{{ metric.label }}</Link
                             >
                         </th>
                         <td>
-                            <Link
+                            <span
+                                class="text-xs text-muted-foreground sm:hidden"
+                                >{{ periodLabel(filters) }}</span
+                            ><Link
                                 :href="detail(metric.view)"
                                 class="inline-grid min-h-12 min-w-11 place-items-center font-semibold text-primary hover:underline"
                                 >{{ counts[metric.key] }}</Link
                             >
                         </td>
-                        <td>{{ previous[metric.key] }}</td>
+                        <td>
+                            <span
+                                class="text-xs text-muted-foreground sm:hidden"
+                                >{{ previousLabel }}</span
+                            ><span class="grid min-h-12 place-items-center">{{
+                                previous[metric.key]
+                            }}</span>
+                        </td>
                         <td class="text-muted-foreground">
-                            {{
-                                counts[metric.key] > previous[metric.key]
-                                    ? '+'
-                                    : ''
-                            }}{{ counts[metric.key] - previous[metric.key] }}
+                            <span class="text-xs sm:hidden">Change</span
+                            ><span class="grid min-h-12 place-items-center"
+                                >{{
+                                    counts[metric.key] > previous[metric.key]
+                                        ? '+'
+                                        : ''
+                                }}{{
+                                    counts[metric.key] - previous[metric.key]
+                                }}</span
+                            >
                         </td>
                     </tr>
                 </tbody>
             </table>
             <p class="text-xs leading-relaxed text-muted-foreground">
                 Each completed correction counts once, even if it changes
-                multiple punches. Dates follow the affected DTR workday. Code
+                multiple entries. Dates follow the affected DTR workday. Code
                 usage refers to codes issued in the selected period.
             </p>
         </section>
@@ -323,11 +343,13 @@ function changeMonth(event: Event): void {
                 {{
                     view === 'pending'
                         ? 'Pending requests submitted in this period.'
-                        : 'Codes issued in this period, with their current status. A redeemed code may have no completed punch.'
+                        : 'Codes issued in this period, with their current status. A redeemed code may have no recorded attendance.'
                 }}
             </p>
             <div v-if="codes.total" class="overflow-x-auto">
-                <table class="w-full min-w-[740px] text-left text-sm">
+                <table
+                    class="w-full text-left text-sm max-xl:block xl:min-w-[740px] max-xl:[&_tbody]:block max-xl:[&_tbody_tr]:block max-xl:[&_tbody_tr]:p-3 max-xl:[&_td]:block max-xl:[&_td]:max-w-none max-xl:[&_td]:px-1! max-xl:[&_td]:py-1! max-xl:[&_td]:text-left max-xl:[&_td]:wrap-anywhere max-xl:[&_thead]:sr-only"
+                >
                     <thead
                         class="border-b bg-muted/60 text-xs text-muted-foreground"
                     >
@@ -345,6 +367,10 @@ function changeMonth(event: Event): void {
                             class="align-top [&>td]:p-3"
                         >
                             <td class="max-w-xs space-y-1 wrap-anywhere">
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Request</span
+                                >
                                 <Link
                                     v-if="code.code_id"
                                     :href="codeDetails(code.code_id)"
@@ -361,6 +387,10 @@ function changeMonth(event: Event): void {
                                 <p>{{ code.reason }}</p>
                             </td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Approved by</span
+                                >
                                 {{ code.reviewer ?? '—' }}
                                 <p
                                     v-if="code.issued"
@@ -370,6 +400,10 @@ function changeMonth(event: Event): void {
                                 </p>
                             </td>
                             <td class="space-y-1">
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Status</span
+                                >
                                 <StatusBadge
                                     :tone="
                                         code.status === 'used'
@@ -396,13 +430,17 @@ function changeMonth(event: Event): void {
                                 </p>
                             </td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Attendance</span
+                                >
                                 <Link
                                     v-if="code.punch"
                                     :href="attendance(code.punch)"
                                     class="text-primary underline"
-                                    >View punch</Link
+                                    >View attendance</Link
                                 ><span v-else class="text-muted-foreground"
-                                    >No punch</span
+                                    >No attendance recorded</span
                                 >
                             </td>
                         </tr>
@@ -416,14 +454,16 @@ function changeMonth(event: Event): void {
                 {{
                     view === 'outside'
                         ? counts.outside +
-                          ' GPS punches outside the assigned radius across ' +
+                          ' GPS entries outside the assigned radius across ' +
                           counts.outside_days +
                           ' DTR days.'
                         : 'Scans without a verified location. These are excluded from outside coverage totals.'
                 }}
             </p>
             <div v-if="locations.meta.total" class="overflow-x-auto">
-                <table class="w-full min-w-[610px] text-left text-sm">
+                <table
+                    class="w-full text-left text-sm max-xl:block xl:min-w-[610px] max-xl:[&_tbody]:block max-xl:[&_tbody_tr]:block max-xl:[&_tbody_tr]:p-3 max-xl:[&_td]:block max-xl:[&_td]:max-w-none max-xl:[&_td]:px-1! max-xl:[&_td]:py-1! max-xl:[&_td]:text-left max-xl:[&_td]:wrap-anywhere max-xl:[&_thead]:sr-only"
+                >
                     <thead
                         class="border-b bg-muted/60 text-xs text-muted-foreground"
                     >
@@ -441,10 +481,19 @@ function changeMonth(event: Event): void {
                             class="[&>td]:p-3"
                         >
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >DTR time</span
+                                >
                                 <Link
                                     :href="attendance(record.id)"
                                     class="font-medium text-primary underline"
-                                    >{{ record.transaction_number }}</Link
+                                    ><Link
+                                        :href="show(record.id)"
+                                        @click.stop
+                                        class="font-medium underline underline-offset-4"
+                                        >{{ record.transaction_number }}</Link
+                                    ></Link
                                 >
                                 · {{ record.type_label }}
                                 <p class="text-xs">
@@ -452,6 +501,10 @@ function changeMonth(event: Event): void {
                                 </p>
                             </td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Workplace</span
+                                >
                                 {{ record.workplace?.name }}
                                 <p class="text-xs text-muted-foreground">
                                     {{
@@ -462,12 +515,20 @@ function changeMonth(event: Event): void {
                                 </p>
                             </td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Distance / radius</span
+                                >
                                 {{ formatMeters(record.distance_meters) }} /
                                 {{
                                     formatMeters(record.geofence_radius_meters)
                                 }}
                             </td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Photo</span
+                                >
                                 <Dialog
                                     v-if="
                                         record.photo_location &&
@@ -518,7 +579,9 @@ function changeMonth(event: Event): void {
                 including decisions made in a later month.
             </p>
             <div v-if="corrections.total" class="overflow-x-auto">
-                <table class="w-full min-w-[690px] text-left text-sm">
+                <table
+                    class="w-full text-left text-sm max-xl:block xl:min-w-[690px] max-xl:[&_tbody]:block max-xl:[&_tbody_tr]:block max-xl:[&_tbody_tr]:p-3 max-xl:[&_td]:block max-xl:[&_td]:max-w-none max-xl:[&_td]:px-1! max-xl:[&_td]:py-1! max-xl:[&_td]:text-left max-xl:[&_td]:wrap-anywhere max-xl:[&_thead]:sr-only"
+                >
                     <thead
                         class="border-b bg-muted/60 text-xs text-muted-foreground"
                     >
@@ -536,6 +599,10 @@ function changeMonth(event: Event): void {
                             class="align-top [&>td]:p-3"
                         >
                             <td class="max-w-xs wrap-anywhere">
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Correction</span
+                                >
                                 <Link
                                     v-if="item.record"
                                     :href="attendance(item.record)"
@@ -546,8 +613,17 @@ function changeMonth(event: Event): void {
                                     {{ item.reason }}
                                 </p>
                             </td>
-                            <td>{{ formatDateTime(item.original) }}</td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Original time</span
+                                >{{ formatDateTime(item.original) }}
+                            </td>
+                            <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Approved change</span
+                                >
                                 {{
                                     item.voided
                                         ? 'Duplicate voided'
@@ -558,6 +634,10 @@ function changeMonth(event: Event): void {
                                 </p>
                             </td>
                             <td>
+                                <span
+                                    class="block text-xs font-medium text-muted-foreground xl:hidden"
+                                    >Approved by</span
+                                >
                                 {{ item.reviewer ?? '—' }}
                                 <p class="mt-1 text-xs text-muted-foreground">
                                     {{ formatDateTime(item.approved) }}

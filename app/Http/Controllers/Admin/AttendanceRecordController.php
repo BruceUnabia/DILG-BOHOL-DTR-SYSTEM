@@ -175,14 +175,27 @@ class AttendanceRecordController extends Controller
         $filters['date_from'] ??= today()->subDays(6)->toDateString();
         $filters['date_to'] ??= today()->toDateString();
 
+        validator($filters, ['date_to' => ['after_or_equal:date_from']])->validate();
+
+        $records = $this->filteredQuery($filters);
+        $totals = (clone $records)->toBase()
+            ->selectRaw('geofence_status, COUNT(*) as total, COUNT(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 1 END) as located')
+            ->groupBy('geofence_status')->get()->keyBy('geofence_status');
+
         return Inertia::render('admin/Map', [
+            'counts' => [
+                'total' => (int) $totals->sum('total'),
+                'located' => (int) $totals->sum('located'),
+                'within' => (int) ($totals['within']->total ?? 0),
+                'outside' => (int) ($totals['outside']->total ?? 0),
+                'unverified' => (int) ($totals['unverified']->total ?? 0),
+            ],
             'workplaces' => $this->workplaces($request)->orderBy('name')->get(['id', 'name', 'latitude', 'longitude', 'geofence_radius_meters', 'is_active']),
             'records' => AttendanceRecordResource::collection(
-                $this->filteredQuery($filters)
-                    ->whereNotNull('latitude')
+                $records->whereNotNull('latitude')->whereNotNull('longitude')
                     ->with(['employee.defaultWorkplace:id,name', 'workplace'])
                     ->latest('recorded_at')
-                    ->limit(500)
+                    ->latest('id')->limit(500)
                     ->get(),
             ),
             'filters' => $filters,

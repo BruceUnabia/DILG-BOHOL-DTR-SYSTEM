@@ -132,7 +132,7 @@ class AuditMessage
 
                 return $changes ? 'Changed '.implode(' and ', $changes).' at'.($office ? $target : ' workplace'.$ref) : $label.$target;
             case 'user.created':
-                $role = UserRole::tryFrom($after['role'] ?? '');
+                $role = ($after['role'] ?? null) === 'opd' ? UserRole::ProgramCoordinator : UserRole::tryFrom($after['role'] ?? '');
 
                 return $label.($for ?: $ref).($role ? ' ('.$role->label().')' : '');
             case 'employee.created':

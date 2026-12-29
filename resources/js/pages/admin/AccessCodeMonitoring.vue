@@ -9,7 +9,6 @@ import {
     SlidersHorizontal,
     X,
     RotateCcw,
-    LoaderCircle,
 } from '@lucide/vue';
 import { computed, reactive, ref } from 'vue';
 import AttendancePhoto from '@/components/dtr/AttendancePhoto.vue';
@@ -25,6 +24,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import FilterFeedback from '@/components/dtr/FilterFeedback.vue';
 import { useAutoFilters } from '@/composables/useAutoFilters';
 import { formatDateTime, formatShortDate, formatTime } from '@/lib/dtr';
 import { index, show } from '@/routes/admin/access-code-monitoring';
@@ -142,7 +142,7 @@ const period = ref(
         (p) => p.from === form.date_from && p.to === form.date_to,
     )?.label ?? 'Custom',
 );
-const { busy, error } = useAutoFilters(
+const { busy, error, retry, retryable } = useAutoFilters(
     index.url(),
     () => ({ ...form, search: form.search.trim() }),
     {
@@ -344,17 +344,20 @@ function closeDetail(open: boolean): void {
                         :class="control"
                     >
                         <option :value="undefined">
-                            All ({{ totals.total }})
+                            All
+                            {{ busy || error ? '' : '(' + totals.total + ')' }}
                         </option>
                         <option
                             v-for="(_, key) in tones"
                             :key="key"
                             :value="key"
                         >
-                            {{ labels[key] }} ({{ totals[key] }})
+                            {{ labels[key] }}
+                            {{ busy || error ? '' : '(' + totals[key] + ')' }}
                         </option>
                         <option value="issued">
-                            Issued ({{ totals.issued }})
+                            Issued
+                            {{ busy || error ? '' : '(' + totals.issued + ')' }}
                         </option>
                     </select>
                 </label>
@@ -481,7 +484,7 @@ function closeDetail(open: boolean): void {
                     </select>
                 </label>
                 <div
-                    v-if="filters.tab === 'history'"
+                    :class="{ 'xl:hidden': filters.tab !== 'history' }"
                     class="flex items-end gap-2 sm:col-span-full sm:max-w-md"
                 >
                     <label class="flex-1"
@@ -492,7 +495,9 @@ function closeDetail(open: boolean): void {
                             :class="control"
                         >
                             <option
-                                v-for="(title, key) in historyColumns"
+                                v-for="(title, key) in filters.tab === 'history'
+                                    ? historyColumns
+                                    : columns"
                                 :key="key"
                                 :value="key"
                             >
@@ -535,291 +540,315 @@ function closeDetail(open: boolean): void {
                     }}{{ item.label }} <X class="size-3.5" />
                 </button>
             </div>
-            <p v-if="error" role="alert" class="text-destructive">
-                {{ error }}
-            </p>
+            <FilterFeedback
+                :busy="busy"
+                :error="error"
+                :retryable="retryable"
+                @retry="retry"
+            />
         </section>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <nav
-                class="flex max-w-full rounded-lg border bg-muted p-1 text-xs font-medium sm:text-sm"
-                aria-label="Monitoring views"
-            >
-                <Link
-                    v-for="(label, key) in tabs"
-                    :key="key"
-                    :href="viewTab(key)"
-                    preserve-scroll
-                    :aria-current="filters.tab === key ? 'page' : undefined"
-                    class="rounded-md px-2 py-2 text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-primary aria-[current=page]:shadow-sm sm:px-4"
+        <template v-if="!busy && !error"
+            ><div class="flex flex-wrap items-center justify-between gap-2">
+                <nav
+                    class="flex max-w-full rounded-lg border bg-muted p-1 text-xs font-medium sm:text-sm"
+                    aria-label="Monitoring views"
                 >
-                    {{ label }}
-                </Link>
-            </nav>
-            <div class="flex flex-wrap items-center gap-3">
-                <p
-                    role="status"
-                    class="flex items-center gap-2 text-sm text-muted-foreground tabular-nums"
-                >
-                    <LoaderCircle
-                        v-if="busy"
-                        aria-label="Updating results"
-                        class="size-4 animate-spin"
-                    />
-                    {{ summary.total }}
-                    {{ summary.total === 1 ? 'request' : 'requests' }} &middot;
-                    {{ summary.requesters }}
-                    {{ summary.requesters === 1 ? 'employee' : 'employees' }}
-                </p>
-                <Button
-                    v-if="filters.tab !== 'history'"
-                    variant="outline"
-                    size="sm"
-                    :aria-pressed="showAll"
-                    @click="showAll = !showAll"
-                >
-                    {{ showAll ? 'Fewer columns' : 'All columns' }}
-                </Button>
+                    <Link
+                        v-for="(label, key) in tabs"
+                        :key="key"
+                        :href="viewTab(key)"
+                        preserve-scroll
+                        :aria-current="filters.tab === key ? 'page' : undefined"
+                        class="inline-flex min-h-11 items-center justify-center rounded-md px-2 py-2 text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-primary aria-[current=page]:shadow-sm sm:px-4"
+                    >
+                        {{ label }}
+                    </Link>
+                </nav>
+                <div class="flex flex-wrap items-center gap-3">
+                    <p
+                        role="status"
+                        class="flex items-center gap-2 text-sm text-muted-foreground tabular-nums"
+                    >
+                        {{ summary.total }}
+                        {{ summary.total === 1 ? 'request' : 'requests' }}
+                        &middot;
+                        {{ summary.requesters }}
+                        {{
+                            summary.requesters === 1 ? 'employee' : 'employees'
+                        }}
+                    </p>
+                    <Button
+                        v-if="filters.tab !== 'history'"
+                        variant="outline"
+                        size="sm"
+                        :aria-pressed="showAll"
+                        @click="showAll = !showAll"
+                    >
+                        {{ showAll ? 'Fewer columns' : 'All columns' }}
+                    </Button>
+                </div>
             </div>
-        </div>
-        <div
-            v-if="results.total"
-            class="overflow-x-auto rounded-xl border bg-card"
-            :aria-busy="busy"
-            role="region"
-            tabindex="0"
-            aria-label="Access code records"
-        >
-            <table
-                class="w-full text-left text-sm wrap-anywhere tabular-nums"
-                :class="
-                    filters.tab === 'history'
-                        ? 'block lg:table lg:table-fixed'
-                        : showAll
-                          ? 'min-w-[68rem] table-fixed'
-                          : 'min-w-[42rem] table-fixed'
-                "
+            <div
+                v-if="results.total"
+                class="overflow-x-auto rounded-xl border bg-card"
+                :aria-busy="busy"
+                role="region"
+                tabindex="0"
+                aria-label="Access code records"
             >
-                <thead
-                    class="border-b bg-muted text-xs text-muted-foreground"
-                    :class="{
-                        'hidden lg:table-header-group':
-                            filters.tab === 'history',
-                    }"
+                <table
+                    class="w-full text-left text-sm wrap-anywhere tabular-nums"
+                    :class="
+                        filters.tab === 'history'
+                            ? 'block lg:table lg:table-fixed'
+                            : 'max-xl:block xl:table-fixed'
+                    "
                 >
-                    <tr>
-                        <th
-                            v-for="(title, key) in columns"
-                            :key="key"
-                            scope="col"
-                            :aria-sort="
-                                filters.sort === key
-                                    ? filters.direction === 'asc'
-                                        ? 'ascending'
-                                        : 'descending'
-                                    : 'none'
-                            "
-                            :class="
-                                key === Object.keys(columns)[0]
-                                    ? 'sticky left-0 z-10 w-40 bg-muted sm:w-56'
-                                    : ''
-                            "
-                        >
-                            <Link
-                                :href="sort(String(key))"
-                                preserve-scroll
-                                class="flex min-h-11 items-center gap-1 px-3 hover:text-primary"
-                                :class="{
-                                    'justify-center':
-                                        filters.tab !== 'history' &&
-                                        key !== Object.keys(columns)[0],
-                                }"
-                            >
-                                {{ title
-                                }}<component
-                                    v-if="filters.sort === key"
-                                    :is="
-                                        filters.direction === 'asc'
-                                            ? ArrowUp
-                                            : ArrowDown
-                                    "
-                                    class="size-3.5 shrink-0"
-                                    aria-hidden="true"
-                                />
-                            </Link>
-                        </th>
-                        <th
-                            v-if="filters.tab === 'history'"
-                            class="w-24 px-3 text-right"
-                        >
-                            Details
-                        </th>
-                    </tr>
-                </thead>
-                <tbody
-                    class="divide-y"
-                    :class="{ 'max-lg:block': filters.tab === 'history' }"
-                >
-                    <tr
-                        v-for="row in results.data"
-                        :key="
-                            'id' in row
-                                ? row.id
-                                : (row.employee_id ?? row.workplace_id)
-                        "
-                        class="group hover:bg-muted/40 lg:[&>td]:p-3"
+                    <thead
+                        class="border-b bg-muted text-xs text-muted-foreground"
                         :class="
-                            'id' in row
-                                ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3 lg:table-row'
-                                : '[&>td]:p-3'
+                            filters.tab === 'history'
+                                ? 'max-lg:hidden'
+                                : 'max-xl:hidden'
                         "
                     >
-                        <template v-if="'id' in row">
+                        <tr>
                             <th
-                                scope="row"
-                                class="min-w-0 font-normal lg:px-3 lg:py-3"
+                                v-for="(title, key) in columns"
+                                :key="key"
+                                scope="col"
+                                :aria-sort="
+                                    filters.sort === key
+                                        ? filters.direction === 'asc'
+                                            ? 'ascending'
+                                            : 'descending'
+                                        : 'none'
+                                "
+                                :class="
+                                    key === Object.keys(columns)[0]
+                                        ? 'sticky left-0 z-10 w-40 bg-muted sm:w-56'
+                                        : ''
+                                "
                             >
-                                <div class="flex items-center gap-2 lg:w-full">
-                                    <RequesterAvatar
-                                        :src="row.avatar"
-                                        :name="row.full_name"
+                                <Link
+                                    :href="sort(String(key))"
+                                    preserve-scroll
+                                    class="flex min-h-11 max-w-full items-center gap-1 px-2 hover:text-primary"
+                                    :class="{
+                                        'justify-center':
+                                            filters.tab !== 'history' &&
+                                            key !== Object.keys(columns)[0],
+                                    }"
+                                >
+                                    {{ title
+                                    }}<component
+                                        v-if="filters.sort === key"
+                                        :is="
+                                            filters.direction === 'asc'
+                                                ? ArrowUp
+                                                : ArrowDown
+                                        "
+                                        class="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                </Link>
+                            </th>
+                            <th
+                                v-if="filters.tab === 'history'"
+                                class="w-24 px-3 text-right"
+                            >
+                                Details
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody
+                        class="divide-y"
+                        :class="
+                            filters.tab === 'history'
+                                ? 'max-lg:block'
+                                : 'max-xl:block'
+                        "
+                    >
+                        <tr
+                            v-for="row in results.data"
+                            :key="
+                                'id' in row
+                                    ? row.id
+                                    : (row.employee_id ?? row.workplace_id)
+                            "
+                            class="group hover:bg-muted/40 lg:[&>td]:p-3"
+                            :class="
+                                'id' in row
+                                    ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3 lg:table-row'
+                                    : 'max-xl:grid max-xl:grid-cols-2 max-xl:items-stretch max-xl:gap-2 max-xl:p-3 sm:max-xl:grid-cols-3 max-xl:[&>td]:rounded-lg max-xl:[&>td]:bg-muted/50 max-xl:[&>td]:p-2'
+                            "
+                        >
+                            <template v-if="'id' in row">
+                                <th
+                                    scope="row"
+                                    class="min-w-0 font-normal lg:px-3 lg:py-3"
+                                >
+                                    <div
+                                        class="flex items-center gap-2 lg:w-full"
+                                    >
+                                        <RequesterAvatar
+                                            :src="row.avatar"
+                                            :name="row.full_name"
+                                        />
+                                        <Link
+                                            :href="requestLink(row.id)"
+                                            preserve-scroll
+                                            class="flex min-h-11 min-w-0 items-center wrap-anywhere hover:underline"
+                                        >
+                                            <EmployeeIdentity
+                                                :name="row.full_name"
+                                                :office="row.assigned_office"
+                                            />
+                                            <span
+                                                v-if="
+                                                    row.workplace !==
+                                                    row.assigned_office
+                                                "
+                                                class="block text-xs text-muted-foreground"
+                                                >Requested at
+                                                {{ row.workplace }}</span
+                                            >
+                                        </Link>
+                                    </div>
+                                </th>
+                                <td class="hidden lg:table-cell">
+                                    {{ row.reviewer ?? '\u2014' }}
+                                </td>
+                                <td class="text-sm">
+                                    <time
+                                        :datetime="row.created_at"
+                                        :title="formatDateTime(row.created_at)"
+                                        >{{
+                                            formatShortDate(row.created_at)
+                                        }}</time
+                                    >
+                                    <span
+                                        class="block text-xs text-muted-foreground"
+                                        >{{
+                                            formatTime(row.created_at)
+                                        }}
+                                        &middot; #{{ row.id }}</span
+                                    >
+                                </td>
+                                <td
+                                    class="max-lg:col-start-2 max-lg:row-start-1 max-lg:text-right"
+                                >
+                                    <StatusBadge
+                                        :tone="tones[row.code_status]"
+                                        :label="labels[row.code_status]"
                                     />
                                     <Link
-                                        :href="requestLink(row.id)"
-                                        preserve-scroll
-                                        class="min-w-0 wrap-anywhere hover:underline"
+                                        v-if="row.punch_id"
+                                        :href="attendance(row.punch_id)"
+                                        class="mt-1 block text-xs text-primary underline underline-offset-2"
+                                        >Attendance</Link
                                     >
-                                        <EmployeeIdentity
-                                            :name="row.full_name"
-                                            :office="row.assigned_office"
-                                        />
-                                        <span
-                                            v-if="
-                                                row.workplace !==
-                                                row.assigned_office
+                                    <span
+                                        v-else-if="row.code_status === 'used'"
+                                        class="mt-1 block text-xs text-amber-800 dark:text-amber-300"
+                                        >No linked entry</span
+                                    >
+                                </td>
+                                <td class="text-right">
+                                    <Button
+                                        as-child
+                                        size="sm"
+                                        variant="outline"
+                                        class="text-primary"
+                                    >
+                                        <Link
+                                            :href="requestLink(row.id)"
+                                            preserve-scroll
+                                            :aria-label="
+                                                'View request #' +
+                                                row.id +
+                                                ' for ' +
+                                                row.full_name
                                             "
-                                            class="block text-xs text-muted-foreground"
-                                            >Requested at
-                                            {{ row.workplace }}</span
-                                        >
-                                    </Link>
-                                </div>
-                            </th>
-                            <td class="hidden lg:table-cell">
-                                {{ row.reviewer ?? '\u2014' }}
-                            </td>
-                            <td class="text-sm">
-                                <time
-                                    :datetime="row.created_at"
-                                    :title="formatDateTime(row.created_at)"
-                                    >{{ formatShortDate(row.created_at) }}</time
-                                >
-                                <span
-                                    class="block text-xs text-muted-foreground"
-                                    >{{ formatTime(row.created_at) }} &middot;
-                                    #{{ row.id }}</span
-                                >
-                            </td>
-                            <td
-                                class="max-lg:col-start-2 max-lg:row-start-1 max-lg:text-right"
-                            >
-                                <StatusBadge
-                                    :tone="tones[row.code_status]"
-                                    :label="labels[row.code_status]"
-                                />
-                                <Link
-                                    v-if="row.punch_id"
-                                    :href="attendance(row.punch_id)"
-                                    class="mt-1 block text-xs text-primary underline underline-offset-2"
-                                    >Attendance</Link
-                                >
-                                <span
-                                    v-else-if="row.code_status === 'used'"
-                                    class="mt-1 block text-xs text-amber-800 dark:text-amber-300"
-                                    >No linked entry</span
-                                >
-                            </td>
-                            <td class="text-right">
-                                <Button
-                                    as-child
-                                    size="sm"
-                                    variant="outline"
-                                    class="text-primary"
+                                            >View<ChevronRight
+                                                aria-hidden="true"
+                                        /></Link>
+                                    </Button>
+                                </td>
+                            </template>
+                            <template v-else>
+                                <th
+                                    scope="row"
+                                    class="group-hover:bg-muted max-xl:col-span-full xl:sticky xl:left-0 xl:border-r xl:bg-background xl:px-3 xl:py-3"
                                 >
                                     <Link
-                                        :href="requestLink(row.id)"
-                                        preserve-scroll
-                                        :aria-label="
-                                            'View request #' +
-                                            row.id +
-                                            ' for ' +
-                                            row.full_name
-                                        "
-                                        >View<ChevronRight aria-hidden="true"
+                                        :href="drill(row)"
+                                        class="flex min-h-11 min-w-32 items-center justify-between gap-1 text-primary hover:underline"
+                                        ><EmployeeIdentity
+                                            v-if="row.full_name"
+                                            :name="row.full_name"
+                                            :office="
+                                                row.assigned_office
+                                            " /><span v-else>{{
+                                            row.workplace
+                                        }}</span
+                                        ><ChevronRight class="size-4"
                                     /></Link>
-                                </Button>
-                            </td>
-                        </template>
-                        <template v-else>
-                            <th
-                                scope="row"
-                                class="sticky left-0 border-r bg-background px-3 py-3 group-hover:bg-muted"
-                            >
-                                <Link
-                                    :href="drill(row)"
-                                    class="flex min-w-32 items-center justify-between gap-1 text-primary hover:underline"
-                                    ><EmployeeIdentity
-                                        v-if="row.full_name"
-                                        :name="row.full_name"
-                                        :office="row.assigned_office" /><span
-                                        v-else
-                                        >{{ row.workplace }}</span
-                                    ><ChevronRight class="size-4"
-                                /></Link>
-                            </th>
-                            <td
-                                v-if="filters.tab === 'workplaces'"
-                                class="text-center"
-                            >
-                                {{ row.requesters }}
-                            </td>
-                            <td
-                                v-for="key in metrics"
-                                :key="key"
-                                class="text-center"
-                            >
-                                <Link
-                                    v-if="row[key]"
-                                    :href="drill(row, key)"
-                                    class="inline-grid min-h-10 min-w-10 place-items-center font-semibold text-primary hover:underline"
-                                    >{{ row[key] }}</Link
-                                ><span v-else class="text-muted-foreground"
-                                    >0</span
+                                </th>
+                                <td
+                                    v-if="filters.tab === 'workplaces'"
+                                    class="text-center"
                                 >
-                            </td>
-                        </template>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-        <div
-            v-else
-            class="rounded-xl border border-dashed px-4 py-10 text-center text-sm"
-        >
-            <p class="font-medium">No requests match these filters.</p>
-            <Link
-                :href="resetUrl"
-                preserve-scroll
-                class="mt-2 inline-block text-primary underline"
-                >Clear filters</Link
+                                    <span
+                                        class="block text-xs text-muted-foreground xl:hidden"
+                                        >Employees</span
+                                    >{{ row.requesters }}
+                                </td>
+                                <td
+                                    v-for="key in metrics"
+                                    :key="key"
+                                    class="text-center"
+                                >
+                                    <span
+                                        class="block text-xs text-muted-foreground xl:hidden"
+                                        >{{ labels[key] }}</span
+                                    >
+                                    <Link
+                                        :aria-label="
+                                            labels[key] + ', ' + row[key]
+                                        "
+                                        v-if="row[key]"
+                                        :href="drill(row, key)"
+                                        class="inline-grid min-h-11 min-w-11 place-items-center font-semibold text-primary hover:underline"
+                                        >{{ row[key] }}</Link
+                                    ><span v-else class="text-muted-foreground"
+                                        >0</span
+                                    >
+                                </td>
+                            </template>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div
+                v-else
+                class="rounded-xl border border-dashed px-4 py-10 text-center text-sm"
             >
-        </div>
-        <PaginationLinks
-            :links="results.links"
-            :from="results.from"
-            :to="results.to"
-            :total="results.total"
-        />
-        <Dialog :open="!!detail" @update:open="closeDetail">
+                <p class="font-medium">No requests match these filters.</p>
+                <Link
+                    :href="resetUrl"
+                    preserve-scroll
+                    class="mt-2 inline-block text-primary underline"
+                    >Clear filters</Link
+                >
+            </div>
+            <PaginationLinks
+                :links="results.links"
+                :from="results.from"
+                :to="results.to"
+                :total="results.total"
+            /> </template
+        ><Dialog :open="!!detail" @update:open="closeDetail">
             <DialogContent
                 v-if="detail"
                 class="max-h-[90svh] overflow-y-auto sm:max-w-xl"

@@ -22,6 +22,7 @@ class StoreAttendanceRequest extends FormRequest
         $locationRequired = $this->user()->requiresAttendanceLocation();
 
         return [
+            'reference' => ['sometimes', 'uuid'],
             'type' => ['required', Rule::enum(AttendanceType::class)],
             'attendance_time' => ['nullable', 'date_format:H:i'],
             'latitude' => [$locationRequired ? 'required' : 'nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],

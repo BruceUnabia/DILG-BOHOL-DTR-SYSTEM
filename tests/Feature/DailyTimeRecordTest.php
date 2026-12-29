@@ -145,10 +145,10 @@ test('HR workbooks keep cross-month dates and half-day entries on the correct em
 test('HR Form 48 exports apply the default lunch only to a single Field Officer pair', function () {
     $fieldOfficer = employeeAt();
     $fieldOfficer->user->update(['role' => UserRole::FieldOfficer]);
-    $opd = employeeAt($fieldOfficer->defaultWorkplace);
-    $opd->user->update(['role' => UserRole::Opd]);
+    $coordinator = employeeAt($fieldOfficer->defaultWorkplace);
+    $coordinator->user->update(['role' => UserRole::ProgramCoordinator]);
 
-    foreach ([$fieldOfficer, $opd] as $employee) {
+    foreach ([$fieldOfficer, $coordinator] as $employee) {
         $arrival = AttendanceRecord::factory()->for($employee)->for($employee->defaultWorkplace)->create([
             'effective_at' => '2026-11-05 08:15:00',
         ]);
@@ -170,8 +170,8 @@ test('HR Form 48 exports apply the default lunch only to a single Field Officer 
         '5,"8:15 AM","12:00 PM","1:00 PM","5:25 PM",,',
         '6,"8:10 AM","12:10 PM","1:15 PM","5:20 PM",,',
     );
-    $opdCsv = $this->get(route('admin.daily-time-record.download', ['employee_id' => $opd->id, ...$range]))->assertOk();
-    expect($opdCsv->streamedContent())->toContain('5,"8:15 AM",,,"5:25 PM",,');
+    $coordinatorCsv = $this->get(route('admin.daily-time-record.download', ['employee_id' => $coordinator->id, ...$range]))->assertOk();
+    expect($coordinatorCsv->streamedContent())->toContain('5,"8:15 AM",,,"5:25 PM",,');
 
     $xlsx = $this->get(route('admin.daily-time-record.download', $fieldOfficerFilters + ['format' => 'xlsx']))->assertOk();
     $parts = form48Parts($xlsx);

@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'google_login' => [
+        'client_id' => env('GOOGLE_LOGIN_CLIENT_ID', env('GOOGLE_DRIVE_CLIENT_ID')),
+        'client_secret' => env('GOOGLE_LOGIN_CLIENT_SECRET', env('GOOGLE_DRIVE_CLIENT_SECRET')),
+        'redirect_uri' => env('GOOGLE_LOGIN_REDIRECT_URI', rtrim(env('APP_URL', 'http://localhost'), '/').'/auth/google/callback'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

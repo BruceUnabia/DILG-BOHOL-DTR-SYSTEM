@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useListContext } from '@/composables/useListContext';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowLeft } from '@lucide/vue';
 import InputError from '@/components/InputError.vue';
@@ -10,6 +11,7 @@ import { formatDateTime } from '@/lib/dtr';
 import { index, revoke } from '@/routes/admin/access-codes';
 import { show as showAttendance } from '@/routes/admin/attendance';
 
+const { returnQuery, restorePosition } = useListContext();
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Access Codes', href: index() }] },
 });
@@ -68,11 +70,14 @@ function revokeCode(): void {
     <div class="mx-auto flex w-full max-w-5xl flex-col gap-5 p-4 md:p-6">
         <Head title="Access code details" />
         <Link
-            :href="index({ query: { history: 1 } })"
-            class="inline-flex w-fit items-center gap-2 text-sm font-medium text-primary hover:underline"
+            @success="restorePosition"
+            :href="index({ query: { history: 1, ...returnQuery } })"
+            class="inline-flex min-h-11 w-fit items-center gap-2 text-sm font-medium text-primary hover:underline"
             ><ArrowLeft class="size-4" /> Request history</Link
         >
-        <section class="grid gap-4 rounded-xl border bg-card p-5">
+        <section
+            class="grid min-w-0 grid-cols-1 gap-4 rounded-xl border bg-card p-4 wrap-anywhere sm:p-5"
+        >
             <div class="flex flex-wrap items-center gap-3">
                 <RequesterAvatar
                     v-if="accessCode.employee"
@@ -96,7 +101,7 @@ function revokeCode(): void {
                 />
             </div>
             <dl
-                class="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm wrap-anywhere"
+                class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
             >
                 <dt class="text-muted-foreground">Workplace</dt>
                 <dd>{{ accessCode.workplace }}</dd>

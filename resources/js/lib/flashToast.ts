@@ -11,6 +11,18 @@ export function initializeFlashToast(): void {
             return;
         }
 
-        toast[data.type](data.message);
+        const url = data.requestUrl;
+        toast[data.type](
+            data.message,
+            url
+                ? {
+                      duration: 9000,
+                      action: {
+                          label: 'View request',
+                          onClick: () => router.get(url),
+                      },
+                  }
+                : undefined,
+        );
     });
 }

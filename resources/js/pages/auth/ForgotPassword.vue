@@ -12,7 +12,7 @@ import { email } from '@/routes/password';
 defineOptions({
     layout: {
         title: 'Forgot password',
-        description: 'Enter your email to receive a password reset link',
+        description: 'Enter your account email to receive a reset link.',
     },
 });
 
@@ -26,6 +26,7 @@ defineProps<{
 
     <div
         v-if="status"
+        role="status"
         class="mb-4 text-center text-sm font-medium text-emerald-800 dark:text-emerald-300"
     >
         {{ status }}
@@ -37,13 +38,16 @@ defineProps<{
                 <Label for="email">Email address</Label>
                 <Input
                     id="email"
+                    aria-describedby="email-error"
+                    :aria-invalid="!!errors.email"
                     type="email"
                     name="email"
-                    autocomplete="off"
+                    autocomplete="email"
+                    required
                     v-focus
                     placeholder="email@example.com"
                 />
-                <InputError :message="errors.email" />
+                <InputError id="email-error" :message="errors.email" />
             </div>
 
             <div class="my-6 flex items-center justify-start">
@@ -59,8 +63,15 @@ defineProps<{
         </Form>
 
         <div class="space-x-1 text-center text-sm text-muted-foreground">
-            <span>Or, return to</span>
-            <TextLink :href="login()">log in</TextLink>
+            <p>
+                If your account has no email inbox, ask HR to update your login
+                email.
+            </p>
+            <TextLink
+                class="inline-flex min-h-11 items-center font-medium"
+                :href="login()"
+                >Back to sign in</TextLink
+            >
         </div>
     </div>
 </template>

@@ -39,7 +39,7 @@ test('official business periods have consistent half-day labels for applicants a
     OutsideWorkRecord::factory()->for($employee)->create(['period' => OfficialBusinessPeriod::Afternoon]);
     $this->actingAs($employee->user)->get(route('outside-work.index'))->assertInertia(fn (Assert $page) => $page
         ->where('periods.0.label', 'Whole Day')->where('periods.1.value', 'morning')->where('periods.2.value', 'afternoon')
-        ->where('records.0.period', 'Half-day Afternoon')->where('records.1.period', 'Half-day Morning'));
+        ->where('records.data.0.period', 'Half-day Afternoon')->where('records.data.1.period', 'Half-day Morning'));
     $this->actingAs(User::factory()->humanResources()->create())->get(route('admin.outside-work.index'))->assertInertia(fn (Assert $page) => $page
         ->where('records.data.0.period', 'Half-day Afternoon')->where('records.data.1.period', 'Half-day Morning'));
 });
