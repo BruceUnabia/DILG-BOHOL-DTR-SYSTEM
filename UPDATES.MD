@@ -2,6 +2,7 @@
 
 | Session date | Summary |
 | --- | --- |
+| 2026-12-30 | Removed three standalone login drafts, six preview screenshots, the unreachable Welcome and DilgWelcome Vue files and their unused layout entry. Kept the active login, shared theme, device tracker and handoff. Home, authentication, Google login and dashboard tests passed (23 tests, 213 assertions), along with frontend lint, type checking and production build. |
 | 2026-12-30 | Committed the accumulated application changes through Phase 9.2 as f905d6b on local main. Rechecked the PHP suite with 288 passed and 2 skipped. Added DTR-HANDOFF.md with a new-conversation prompt, pending phone acceptance, role policies, proposed Phases 9.3 through 14 and release checks. Phase 9.3 remains unstarted. |
 | 2026-12-30 | Phase 9.2. HR changes to a sign-in email or password invalidate the employee's session and Remember Me cookie. A password change in Settings renews the current session without extending Remember Me. Password, email and active status changes and account deletion retire outstanding password reset links. Google sign-in requires a single matching account, ignoring email capitalization. |
 | 2026-12-30 | Phase 9.2 verification. Added 12 regression cases including logout, idle expiry, password recovery, HR edits, account changes and ambiguous Google matches. 44 focused tests passed. Full suite had 288 passes and 2 skips. Google responses and email delivery were simulated. No session timeout changes or live account edits. |
